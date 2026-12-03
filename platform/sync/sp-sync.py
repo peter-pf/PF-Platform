@@ -83,12 +83,24 @@ def extract_bid_log(filepath):
     wb = openpyxl.load_workbook(filepath, data_only=True)
 
     # ---- Agg Pier Bid Log ----
+    # Section-header rows that the spreadsheet repeats at the top of each bid
+    # group (Actively Bidding, Submitted, Awarded, …).  They have text like
+    # "Project Information" / "Project Name" in the name column (C) and
+    # "Bidding Information" / "Invite Date" in the invite-date column (P).
+    # They are not bids; skip them so they never appear in bid-log.json.
+    _SECTION_HEADER_NAMES = {"Project Information", "Project Name"}
+    _SECTION_HEADER_INVITES = {"Bidding Information", "Invite Date"}
+
     ws = wb["Agg Pier Bid Log"]
     bids = []
     for row in range(7, ws.max_row + 1):
         name = ws.cell(row=row, column=3).value
         if not name or not str(name).strip():
             continue
+        name_str = str(name).strip()
+        invite_str = str(ws.cell(row=row, column=16).value or "").strip()
+        if name_str in _SECTION_HEADER_NAMES or invite_str in _SECTION_HEADER_INVITES:
+            continue  # section-divider row, not a real bid
         bid = {
             "row": row,
             "number": ws.cell(row=row, column=2).value,
