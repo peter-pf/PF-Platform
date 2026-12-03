@@ -403,7 +403,8 @@ def load_baselines():
 
 
 def pct(num, den):
-    if not den:
+    # num is None for projects with no .guh logs yet (not started); den is None when no baseline.
+    if not den or num is None:
         return None
     return round(100.0 * num / den, 1)
 

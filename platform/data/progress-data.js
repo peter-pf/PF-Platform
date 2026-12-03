@@ -2,28 +2,456 @@
 // Source: GUHMA .guh logs from SharePoint. Baseline: sync/progress-baselines.json.
 // LF % is the headline completion metric (drives active->complete flip).
 window.PF_PROGRESS = {
-  "generated": "2026-06-17T17:40:24.537497Z",
+  "generated": "2026-12-03T07:33:41.563909Z",
   "source": "GUHMA .guh logs from SharePoint 04 - Project Management/02 - Projects/{proj}/.../QAQC",
   "false_start_threshold_ft": 3.0,
   "projects": {
+    "25-026": {
+      "project_number": "25-026",
+      "name": "The Granary",
+      "baseline_status": "confirmed",
+      "design_columns": 1349,
+      "design_lf": 12850,
+      "source_note": "25-281 The Granary AP Shop Drawings Rev2 ESealed.pdf, sheet GI-408, table: TOTAL LINEAR FOOTAGE= 12850 FT; last pier number 1349. Rev 2 ESealed 2026-09-03. 30-in nominal AP; footing piers (WF30 ~9 ft) + slab piers (TS30). AP-only scope. Loaded from design-quantities-proposal.json 2026-12-03.",
+      "guh_count": 648,
+      "parsed_logs": 648,
+      "test_probes_excluded": 0,
+      "installed_columns": 597,
+      "installed_lf": 7201.5,
+      "redrill_logs": 51,
+      "false_start_logs": 0,
+      "last_log_date": "18.09.2026",
+      "mislabel_flags": [
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 236,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 237,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 238,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 239,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 240,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 241,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 252,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 389,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 390,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 391,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 485,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 486,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 487,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 488,
+          "day_folders": [
+            "26-0916 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 100,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 101,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 1345,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 1346,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 1347,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 1348,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 933,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 935,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 936,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 97,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 98,
+          "day_folders": [
+            "26-0917 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 103,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 104,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 105,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 1349,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 203,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 204,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 205,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 208,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 209,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 210,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 211,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 212,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 213,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 216,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 217,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 218,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 219,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 222,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 223,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 224,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 225,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 226,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 227,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 918,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 937,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        },
+        {
+          "type": "col-in-multiple-day-folders",
+          "col": 938,
+          "day_folders": [
+            "26-1013 QAQC",
+            "26-1117 QAQC"
+          ]
+        }
+      ],
+      "pct_columns": 44.3,
+      "pct_lf": 56.0
+    },
     "26-007": {
       "project_number": "26-007",
       "name": "Madison Lifestyle Garage",
       "baseline_status": "confirmed",
-      "design_columns": 654,
-      "design_lf": 8905,
-      "source_note": "Derived 2026-06-17 by reconciling installed Mob1 GUHMA logs (540 unique production cols, 7009.7 actual LF) with the approved Mob 2 design table (26-0507 Madison Lifestyle Mob 2 Columns.pdf: 124 design cols / 2064 LF, 114 not-yet-installed). Total scope = 540 installed + 114 remaining = 654 cols; design LF = 7009.7 installed-actual + 1895 remaining-design = 8905. Reproduces Jonathan's ~80% check (78.7% LF, 82.6% cols). Bid prelim (AP Preliminary Design Madison Lifestyle.xlsx) showed 733 cols/11730 LF at REV-0 before value-engineering removals (e.g. piers 622, 637 removed per submittal markup) and assumed full design depth; that prelim is NOT the approved baseline. NOTE FOR JONATHAN: confirm a single approved Garbin per-column design-depth table exists for Mob1 so design_lf can be set purely from design (not installed-actual) depths.",
-      "guh_count": 543,
-      "parsed_logs": 541,
+      "design_columns": 655,
+      "design_lf": 10726,
+      "source_note": "AP: 26-168 Madison Lifestyle District PG AP-RI REV1 ESealed.pdf, sheet GI-403, table: AP TOTAL LINEAR FOOTAGE= 10726 FT (last AP 655). Rev 1 ESealed 2026-09-14. Covers both Mob1 and Mob2. RI (rigid inclusions / crane pad elements): 25 elements, 500 FT install LF (25 x 20 ft; design depth 18 ft below BOF per schedule) \u2014 stored in ri_design_elements/ri_design_lf_install fields; build-progress.py has no RI field support and ignores those fields; design_columns/design_lf above are AP-only and are what GUHMA .guh logs track. SUPERSEDES provisional baseline (654 AP cols / 8905 LF) derived 2026-06-17; delta +1 col / +1821 LF (+20.4%). Loaded from design-quantities-proposal.json 2026-12-03.",
+      "guh_count": 544,
+      "parsed_logs": 542,
       "test_probes_excluded": 2,
-      "installed_columns": 541,
-      "installed_lf": 6973.3,
+      "installed_columns": 542,
+      "installed_lf": 6985.3,
       "redrill_logs": 0,
       "false_start_logs": 0,
       "last_log_date": "28.05.2026",
       "mislabel_flags": [],
       "pct_columns": 82.7,
-      "pct_lf": 78.3
+      "pct_lf": 65.1
     },
     "26-009": {
       "project_number": "26-009",
@@ -42,7 +470,56 @@ window.PF_PROGRESS = {
       "last_log_date": "16.06.2026",
       "mislabel_flags": [],
       "pct_columns": 100.0,
-      "pct_lf": 100.4
+      "pct_lf": 100.4,
+      "carried_forward": "Folder not found on 12/03 rebuild (likely moved to completed jobs); values carried from the previous build."
+    },
+    "26-020": {
+      "project_number": "26-020",
+      "name": "EVPL Red Bank Road Library (Evansville)",
+      "baseline_status": "stamped-not-approved",
+      "design_columns": 260,
+      "design_lf": 2982,
+      "source_note": "26-266 Evansville Vanderburgh Library AP Design Rev 1 ESealed.pdf, sheet GI-401, table: TOTAL LINEAR FOOTAGE= 2982 FT; last pier 260. Rev 1 ESealed 2026-12-01. No GC-approved set found in SP Approved Shop Dwgs (0 files). Using latest Stamped Drawings as working baseline until GC approves. Rev 1 adds slab piers ('SLAB PIERS ADDED'). Garbin Indiana PE12000220. AP-only scope. Job not yet started (work_pct_complete=0). Loaded from design-quantities-proposal.json 2026-12-03.",
+      "error": "no .guh files found",
+      "guh_count": 0,
+      "pct_columns": null,
+      "pct_lf": null
+    },
+    "26-024": {
+      "project_number": "26-024",
+      "name": "Leslie County ATC",
+      "baseline_status": "stamped-not-approved",
+      "design_columns": 65,
+      "design_lf": 1435,
+      "source_note": "26-314 Leslie County ATC AP Design ESealed.pdf, sheet GI-300 (AP Layout Plan), callout box: TOTAL PIER COUNT = 65 / TOTAL LF = 1435. Rev 0 ESealed 2026-11-20. No GC-approved set found in SP Approved Shop Dwgs (0 files). Using latest Stamped Drawings as working baseline. Circular site plan (tank renovation); design depth 25 ft footing / 15 ft slab. Garbin Kentucky PE37279. Single-sheet pier schedule GI-400 confirms same totals. AP-only scope. Subcontract fully executed (Subcontract FE). Loaded from design-quantities-proposal.json 2026-12-03.",
+      "error": "no .guh files found",
+      "guh_count": 0,
+      "pct_columns": null,
+      "pct_lf": null
+    },
+    "26-026": {
+      "project_number": "26-026",
+      "name": "POET Bioprocessing North Manchester",
+      "baseline_status": "stamped-not-approved",
+      "design_columns": 64,
+      "design_lf": 1600,
+      "source_note": "26-308 POET North Water Tank AP Design FOR REVIEW.pdf, sheet GI-200 (AP Layout Plan), callout box: TOTAL PIER COUNT = 64 / TOTAL LF = 1600. Rev 0 dated 2026-11-08. Drawing explicitly stamped 'FOR REVIEW ONLY' on title block; no GC-approved set found (0 files in Approved Shop Dwgs). Ring foundation piers (APs 1-25, RING FON, 25 ft install / 22 ft design depth) + tank slab piers (APs 26-64, TANK SLAB, 25 ft). AP-only scope. LOI status (not yet under subcontract). Loaded from design-quantities-proposal.json 2026-12-03.",
+      "error": "no .guh files found",
+      "guh_count": 0,
+      "pct_columns": null,
+      "pct_lf": null
+    },
+    "26-028": {
+      "project_number": "26-028",
+      "name": "The Hangar",
+      "baseline_status": "confirmed",
+      "design_columns": 411,
+      "design_lf": 6165,
+      "source_note": "The Hangar - Agg Piers - Shop Drawings & Calculations R1 - Reviewed.pdf, sheet GI-402, table: TOTAL LINEAR FOOTAGE= 6165 FT; last pier 411. Rev 1 ESealed 2026-11-27 (Garbin Ohio PE E-45473). GC 'Reviewed' stamp on cover of GC-returned submittal. Uniform design: all piers 15 ft install / 15 ft design depth. IT24/IS36 footing types. AP-only scope. LOI status; field start projected 2026-12-08. Initial baseline (no prior entry). Loaded from design-quantities-proposal.json 2026-12-03.",
+      "error": "no .guh files found",
+      "guh_count": 0,
+      "pct_columns": null,
+      "pct_lf": null
     },
     "26-002": {
       "project_number": "26-002",
@@ -62,7 +539,8 @@ window.PF_PROGRESS = {
       "last_log_date": "11.05.2026",
       "mislabel_flags": [],
       "pct_columns": null,
-      "pct_lf": null
+      "pct_lf": null,
+      "carried_forward": "Folder not found on 12/03 rebuild (likely moved to completed jobs); values carried from the previous build."
     }
   }
 };
