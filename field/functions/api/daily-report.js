@@ -27,7 +27,7 @@
 //     maintenance:[{category, type, item, hourAtFailure}], // per-category rows: Failure/Maintenance + detail + machine hour -- NO $ (subcategory removed R7)
 //     futureIssues:[{equipment, description}],// maintenance to identify later (feeds a Phase 2 compiled view) -- NO $
 //     attachments:[{name, itemId, webUrl, bucket}], // SharePoint file refs from /api/field-upload (Hand Logs / GUHM Data) -- refs only, bytes live in SharePoint, NO $
-//     travel:[{employeeName, type, fromProjectId, routeMiles, routeMinutes, bufferMinutes, totalMinutes, manual, note}],
+//     travel:[{employeeName, type, fromJob, toJob, routeMiles, routeMinutes, bufferMinutes, totalMinutes, manual, note}],
 //                                            // BETA (drive-time) -- omitted on old records, stripped for field_ops
 //     status,                                // 'draft'|'sent'  (no approval states anymore)
 //     createdBy, createdAt, updatedAt,
@@ -268,10 +268,12 @@ function cleanDelayEntries(input) {
 }
 
 // Rebuild a clean TRAVEL array for the drive-time beta. Each entry:
-//   {employeeName, type, fromProjectId, routeMiles, routeMinutes, bufferMinutes,
-//    totalMinutes, manual, note}
+//   {employeeName, type, fromJob, toJob, fromProjectId,
+//    routeMiles, routeMinutes, bufferMinutes, totalMinutes, manual, note}
 // NO $. Travel minutes are hours-worked data for payroll, not a dollar amount.
 // BACKWARD COMPAT: old records without a travel field load fine (treated as []).
+//   fromJob/toJob added in r4. Old rows that only have fromProjectId map it to
+//   fromJob automatically; toJob defaults to empty (resolved at display time).
 // BETA: the array is accepted from admin/partner sessions; stripped for field_ops
 // (enforced in buildBody by the caller, which passes the session role).
 // PAYROLL NOTE: CONFIRM OT treatment with OneDigital before go-live.
@@ -283,7 +285,9 @@ function cleanTravel(input) {
     if (!r || typeof r !== 'object') continue;
     const employeeName  = s(r.employeeName, MAX_SHORT);
     const type          = s(r.type, MAX_SHORT);
-    const fromProjectId = s(r.fromProjectId, MAX_SHORT);
+    // r4: use fromJob/toJob; fall back to fromProjectId for backward compat.
+    const fromJob = s(r.fromJob || r.fromProjectId, MAX_SHORT);
+    const toJob   = s(r.toJob, MAX_SHORT);
     // Skip rows with no employee name — a nameless travel entry can't be used for OT.
     if (!employeeName) continue; // skip wholly empty rows
     // Validate travel type
@@ -301,7 +305,9 @@ function cleanTravel(input) {
     const manual        = !!r.manual;
     const note          = s(r.note, MAX_TRAVEL_NOTE);
     out.push({
-      employeeName, type: validType, fromProjectId,
+      employeeName, type: validType,
+      fromJob, toJob,
+      fromProjectId: fromJob,  // backward compat alias kept for old schema readers
       routeMiles, routeMinutes, bufferMinutes, totalMinutes,
       manual, note,
     });

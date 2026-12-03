@@ -22,6 +22,16 @@
 // 19. cleanTravel: row with no employeeName is excluded
 // 20. cleanTravel: manual flag preserved
 // 21. cleanTravel: safeNum clamps negative values to null
+// r4 additions:
+// 22. drive-time handler: accepts toJob/fromJob (new field names)
+// 23. drive-time handler: accepts toProjectId/fromProjectId (backward compat aliases)
+// 24. drive-time handler: home_to_job response includes fromAddress="Home", toAddress=job addr
+// 25. drive-time handler: job_to_home response includes fromAddress=job addr, toAddress="Home"
+// 26. drive-time handler: job_to_job response includes both job addresses (not "Home")
+// 27. drive-time handler: home address NEVER returned in fromAddress/toAddress
+// 28. cleanTravel: fromJob field preserved
+// 29. cleanTravel: toJob field preserved
+// 30. cleanTravel: old fromProjectId maps to fromJob (backward compat)
 //
 // Run:  node field/tests/test-drive-time-20261203.mjs
 //
@@ -391,6 +401,184 @@ test('safeNum clamps negative routeMiles to null', () => {
   const result = cleanTravel([{ employeeName: 'Dave', type: 'job_to_home', routeMiles: -5, routeMinutes: 10 }]);
   assert.equal(result[0].routeMiles, null, 'Negative routeMiles should become null');
   assert.equal(result[0].routeMinutes, 10);
+});
+
+// ---------------------------------------------------------------------------
+// 22-27: r4 — fromJob/toJob field names and fromAddress/toAddress in response
+// ---------------------------------------------------------------------------
+console.log('\n--- r4: fromJob/toJob + fromAddress/toAddress ---');
+
+test('accepts toJob/fromJob (new field names) for job_to_job', async () => {
+  const projAddrs = JSON.stringify({
+    '25-026': { address: '1200 Granary Dr, Fort Wayne IN 46801' },
+    '26-007': { address: '900 Madison Lifestyle Dr, Fort Wayne IN 46815' },
+  });
+  const ctx = makeContext({
+    role: 'admin',
+    body: { travelType: 'job_to_job', employeeName: 'Tim', toJob: '26-007', fromJob: '25-026' },
+    kvStore: {
+      'drive_time_beta_v1': 'all',
+      'project_addresses_v1': projAddrs,
+    },
+  });
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ routes: [{ duration: '900s', distanceMeters: 20000 }] }),
+  });
+  try {
+    const resp = await onRequestPost(ctx);
+    const data = await resp.json();
+    assert.equal(data.ok, true, `Expected ok:true, got: ${JSON.stringify(data)}`);
+    assert.equal(data.bufferMinutes, 0, 'job_to_job buffer should be 0');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('accepts toProjectId/fromProjectId (backward compat aliases)', async () => {
+  const projAddrs = JSON.stringify({
+    '25-026': { address: '1200 Granary Dr, Fort Wayne IN 46801' },
+    '26-007': { address: '900 Madison Lifestyle Dr, Fort Wayne IN 46815' },
+  });
+  const ctx = makeContext({
+    role: 'admin',
+    body: { travelType: 'job_to_job', employeeName: 'Tim', toProjectId: '26-007', fromProjectId: '25-026' },
+    kvStore: {
+      'drive_time_beta_v1': 'all',
+      'project_addresses_v1': projAddrs,
+    },
+  });
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ routes: [{ duration: '900s', distanceMeters: 20000 }] }),
+  });
+  try {
+    const resp = await onRequestPost(ctx);
+    const data = await resp.json();
+    assert.equal(data.ok, true, `Expected ok:true with backward-compat aliases, got: ${JSON.stringify(data)}`);
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('home_to_job: fromAddress="Home", toAddress=job address', async () => {
+  const jobAddr   = '1200 Granary Dr, Fort Wayne IN 46801';
+  const homeAddr  = JSON.stringify({ address: '1234 Elm St, Fort Wayne IN 46802', updatedBy: 'admin', updatedAt: '' });
+  const projAddrs = JSON.stringify({ '25-026': { address: jobAddr } });
+  const ctx = makeContext({
+    role: 'admin',
+    body: { travelType: 'home_to_job', employeeName: 'Tim', toJob: '25-026' },
+    kvStore: {
+      'drive_time_beta_v1':          'all',
+      'employee_home_addr:name:Tim': homeAddr,
+      'project_addresses_v1':        projAddrs,
+    },
+  });
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ routes: [{ duration: '900s', distanceMeters: 10000 }] }),
+  });
+  try {
+    const resp = await onRequestPost(ctx);
+    const data = await resp.json();
+    assert.equal(data.ok, true, `Expected ok:true, got: ${JSON.stringify(data)}`);
+    assert.equal(data.fromAddress, 'Home', 'home_to_job fromAddress must be "Home"');
+    assert.equal(data.toAddress, jobAddr, 'home_to_job toAddress must be the job address');
+    // Verify actual home address is NOT in the response
+    const rawBody = JSON.stringify(data);
+    assert.ok(!rawBody.includes('1234 Elm St'), 'actual home address must not appear in response');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('job_to_home: fromAddress=job address, toAddress="Home"', async () => {
+  const jobAddr   = '1200 Granary Dr, Fort Wayne IN 46801';
+  const homeAddr  = JSON.stringify({ address: '1234 Elm St, Fort Wayne IN 46802', updatedBy: 'admin', updatedAt: '' });
+  const projAddrs = JSON.stringify({ '25-026': { address: jobAddr } });
+  const ctx = makeContext({
+    role: 'admin',
+    body: { travelType: 'job_to_home', employeeName: 'Tim', toJob: '25-026' },
+    kvStore: {
+      'drive_time_beta_v1':          'all',
+      'employee_home_addr:name:Tim': homeAddr,
+      'project_addresses_v1':        projAddrs,
+    },
+  });
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ routes: [{ duration: '900s', distanceMeters: 10000 }] }),
+  });
+  try {
+    const resp = await onRequestPost(ctx);
+    const data = await resp.json();
+    assert.equal(data.ok, true, `Expected ok:true, got: ${JSON.stringify(data)}`);
+    assert.equal(data.fromAddress, jobAddr, 'job_to_home fromAddress must be the job address');
+    assert.equal(data.toAddress, 'Home', 'job_to_home toAddress must be "Home"');
+    // Verify actual home address is NOT in the response
+    const rawBody = JSON.stringify(data);
+    assert.ok(!rawBody.includes('1234 Elm St'), 'actual home address must not appear in response');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+test('job_to_job: both fromAddress and toAddress are job addresses (never "Home")', async () => {
+  const addr1     = '1200 Granary Dr, Fort Wayne IN 46801';
+  const addr2     = '900 Madison Lifestyle Dr, Fort Wayne IN 46815';
+  const projAddrs = JSON.stringify({ '25-026': { address: addr1 }, '26-007': { address: addr2 } });
+  const ctx = makeContext({
+    role: 'admin',
+    body: { travelType: 'job_to_job', employeeName: 'Tim', toJob: '26-007', fromJob: '25-026' },
+    kvStore: {
+      'drive_time_beta_v1': 'all',
+      'project_addresses_v1': projAddrs,
+    },
+  });
+  const originalFetch = global.fetch;
+  global.fetch = async () => ({
+    ok: true, status: 200,
+    json: async () => ({ routes: [{ duration: '1200s', distanceMeters: 25000 }] }),
+  });
+  try {
+    const resp = await onRequestPost(ctx);
+    const data = await resp.json();
+    assert.equal(data.ok, true, `Expected ok:true, got: ${JSON.stringify(data)}`);
+    assert.notEqual(data.fromAddress, 'Home', 'job_to_job fromAddress must not be "Home"');
+    assert.notEqual(data.toAddress, 'Home', 'job_to_job toAddress must not be "Home"');
+    assert.equal(data.fromAddress, addr1, 'job_to_job fromAddress should be from-project address');
+    assert.equal(data.toAddress,   addr2, 'job_to_job toAddress should be to-project address');
+  } finally {
+    global.fetch = originalFetch;
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 28-30: r4 — cleanTravel fromJob/toJob fields
+// ---------------------------------------------------------------------------
+console.log('\n--- r4: cleanTravel fromJob/toJob ---');
+
+test('cleanTravel: fromJob field preserved', () => {
+  const result = cleanTravel([{ employeeName: 'Alice', type: 'job_to_home', fromJob: '25-026' }]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].fromJob, '25-026', 'fromJob should be preserved');
+});
+
+test('cleanTravel: toJob field preserved', () => {
+  const result = cleanTravel([{ employeeName: 'Alice', type: 'home_to_job', toJob: '26-007' }]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].toJob, '26-007', 'toJob should be preserved');
+});
+
+test('cleanTravel: old fromProjectId maps to fromJob (backward compat)', () => {
+  const result = cleanTravel([{ employeeName: 'Bob', type: 'job_to_job', fromProjectId: '25-026' }]);
+  assert.equal(result.length, 1);
+  assert.equal(result[0].fromJob, '25-026', 'fromJob should come from fromProjectId when fromJob absent');
+  assert.equal(result[0].fromProjectId, '25-026', 'fromProjectId backward compat alias should still be set');
 });
 
 // ---------------------------------------------------------------------------

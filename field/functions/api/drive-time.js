@@ -19,8 +19,10 @@
 //   {
 //     travelType: 'home_to_job' | 'job_to_home' | 'job_to_job',
 //     employeeName: string,      // used to look up home address in KV
-//     toProjectId:  string,      // destination project number (current report project)
-//     fromProjectId: string,     // origin project number (job_to_job only)
+//     toJob:        string,      // destination project number  (preferred)
+//     fromJob:      string,      // origin project number (job_to_home + job_to_job, preferred)
+//     toProjectId:  string,      // alias for toJob (backward compat)
+//     fromProjectId: string,     // alias for fromJob (backward compat)
 //   }
 //
 // RESPONSE (success):
@@ -30,6 +32,8 @@
 //     routeMinutes: number,     // raw Google drive time (no buffer)
 //     bufferMinutes: number,    // 30 for home trips, 0 for job_to_job
 //     totalMinutes: number,     // routeMinutes + bufferMinutes
+//     fromAddress: string,      // address used for origin ("Home" for home-end trips)
+//     toAddress: string,        // address used for destination ("Home" for home-end trips)
 //     cached: boolean,
 //   }
 //
@@ -46,8 +50,8 @@
 //   project_addresses_v1             — JSON {projectId: {address, ...}} admin overrides
 //                                      for the 2 projects missing from bundled data, and
 //                                      corrections to incorrect bundled addresses
-// NEVER return home addresses or the contents of project_addresses_v1 to the caller.
-// This endpoint returns only computed miles + minutes.
+// Home addresses are NEVER returned. fromAddress/toAddress use "Home" for the
+// employee-home end of a trip; job addresses are returned as resolved strings.
 
 import { requireArea }          from '../lib/auth.js';
 import { fetchRoute }            from '../lib/drive-time-router.js';
@@ -164,26 +168,30 @@ export async function onRequestPost(context) {
     return json({ status: 'error', message: 'Invalid JSON.' }, 400);
   }
 
-  const travelType     = s(body && body.travelType, 50);
-  const employeeName   = s(body && body.employeeName, 300);
-  const toProjectId    = s(body && body.toProjectId, 50);
-  const fromProjectId  = s(body && body.fromProjectId, 50);
+  const travelType    = s(body && body.travelType, 50);
+  const employeeName  = s(body && body.employeeName, 300);
+  // Accept new field names (toJob/fromJob) with backward-compat aliases.
+  const toProjectId   = s((body && body.toJob) || (body && body.toProjectId), 50);
+  const fromProjectId = s((body && body.fromJob) || (body && body.fromProjectId), 50);
 
   if (!VALID_TYPES[travelType]) {
     return json({ status: 'error', message: 'travelType must be home_to_job, job_to_home, or job_to_job.' }, 400);
   }
   if (!toProjectId) {
-    return json({ status: 'error', message: 'toProjectId is required.' }, 400);
+    return json({ status: 'error', message: 'toJob is required.' }, 400);
   }
 
   const apiKey = (env && env.GOOGLE_MAPS_API_KEY) || null;
 
   // Resolve addresses based on travel type.
   let origin, destination;
+  // fromAddress/toAddress are what we return to the client. For home-end trips
+  // we return the string "Home" so the actual home address never leaves the server.
+  let fromAddress, toAddress;
 
   if (travelType === 'job_to_job') {
     if (!fromProjectId) {
-      return json({ status: 'error', message: 'fromProjectId is required for job_to_job.' }, 400);
+      return json({ status: 'error', message: 'fromJob is required for job_to_job.' }, 400);
     }
     origin      = await projectAddress(fromProjectId, kv);
     destination = await projectAddress(toProjectId, kv);
@@ -196,6 +204,8 @@ export async function onRequestPost(context) {
       return json({ ok: false, fallback: true, reason: 'no_job_address',
         missingProject: toProjectId });
     }
+    fromAddress = origin;
+    toAddress   = destination;
   } else {
     // home_to_job or job_to_home: one end is the employee's home address.
     const jobAddr  = await projectAddress(toProjectId, kv);
@@ -212,10 +222,14 @@ export async function onRequestPost(context) {
     if (travelType === 'home_to_job') {
       origin      = homeAddr;
       destination = jobAddr;
+      fromAddress = 'Home';   // never expose home address to client
+      toAddress   = jobAddr;
     } else {
       // job_to_home
       origin      = jobAddr;
       destination = homeAddr;
+      fromAddress = jobAddr;
+      toAddress   = 'Home';   // never expose home address to client
     }
   }
 
@@ -237,6 +251,8 @@ export async function onRequestPost(context) {
     routeMinutes:  result.routeMinutes,
     bufferMinutes,
     totalMinutes,
+    fromAddress,
+    toAddress,
     cached: result.cached,
   });
 }

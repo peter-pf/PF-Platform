@@ -178,8 +178,18 @@ export function renderDailyReportPdf(rec) {
       const totLabel = `${totH > 0 ? totH + 'h ' : ''}${totM}m`;
       const manualFlag = t.manual ? ' [manual entry]' : '';
       const noteStr    = t.note ? `  Note: ${t.note}` : '';
+      // r4: show from/to jobs. NEVER expose home addresses — show "Home" for home-end trips.
+      const fromLabel = t.type === 'job_to_job'
+        ? (t.fromJob || t.fromProjectId || '-')
+        : (t.type === 'job_to_home' ? (t.fromJob || t.fromProjectId || '-') : 'Home');
+      const toLabel = t.type === 'job_to_job' || t.type === 'home_to_job'
+        ? (t.toJob || '-')
+        : 'Home';
+      const routeStr = fromLabel !== '-' || toLabel !== '-'
+        ? ` (${fromLabel} to ${toLabel})`
+        : '';
       doc.table([{
-        label: `${t.employeeName} - ${tl}`,
+        label: `${t.employeeName} - ${tl}${routeStr}`,
         value: `${milesStr} / ${totLabel}${manualFlag}`,
       }], { valueW: 180 });
       if (noteStr) doc.text(noteStr, { size: 9 });
@@ -353,6 +363,7 @@ export function buildEmailBody(rec) {
   }
   if (rec.safety && rec.safety.trim()) lines.push(`Safety: ${rec.safety.trim().slice(0, 200)}`);
   // Travel (drive-time beta) — only included when the record has travel entries.
+  // r4: show from/to jobs. NEVER expose home addresses — show "Home" for home-end trips.
   const emailTravel = Array.isArray(rec.travel) ? rec.travel.filter((t) => t && t.employeeName) : [];
   if (emailTravel.length) {
     const typeLabel = { home_to_job: 'Home to Job', job_to_home: 'Job to Home', job_to_job: 'Job to Job' };
@@ -363,7 +374,13 @@ export function buildEmailBody(rec) {
       const totH   = Math.floor(totMin / 60);
       const totM   = totMin % 60;
       const dur    = `${totH > 0 ? totH + 'h ' : ''}${totM}m`;
-      lines.push(`  - ${t.employeeName}: ${tl} - ${t.routeMiles != null ? t.routeMiles + ' mi' : '?'}, ${dur}${t.manual ? ' [manual]' : ''}`);
+      const fromLabel = t.type === 'job_to_job'
+        ? (t.fromJob || t.fromProjectId || '-')
+        : (t.type === 'job_to_home' ? (t.fromJob || t.fromProjectId || '-') : 'Home');
+      const toLabel = t.type === 'job_to_job' || t.type === 'home_to_job'
+        ? (t.toJob || '-')
+        : 'Home';
+      lines.push(`  - ${t.employeeName}: ${tl} (${fromLabel} to ${toLabel}) - ${t.routeMiles != null ? t.routeMiles + ' mi' : '?'}, ${dur}${t.manual ? ' [manual]' : ''}`);
     }
   }
   lines.push('');

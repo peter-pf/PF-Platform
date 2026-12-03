@@ -3,10 +3,10 @@
 // and 7500-7635 (Non-Job Materials & Equipment + Personnel Travel - Non Job).
 //
 // Auth: any signed-in user (field_ops area). No role split — all authenticated
-// users receive the same 55 codes. Nothing sensitive remains in this set.
+// users receive the same 50 codes. Nothing sensitive remains in this set.
 //
 // RESPONSE:
-//   { ok: true, codes: [...], total: 55, role: "<role>" }
+//   { ok: true, codes: [...], total: 50, role: "<role>" }
 //   Each code: { code, name, type, jobSpecific, group, section, headingLevel }
 //     headingLevel 0 = line item  (copy-target)
 //     headingLevel 1 = group heading
@@ -46,13 +46,11 @@ const CODES = [
   { code:'5190', name:'Ground Improvement Testing',                   type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Jobsite Materials' },
   { code:'5200', name:'Job Labor',                                    type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:2, s:'Job Labor' },
   { code:'5210', name:'Subcontractors Labor',                         type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Labor' },
-  { code:'5215', name:'Willis Dirt Works Retainer',                   type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Labor' },
   { code:'5220', name:'Employee Job Labor',                           type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Labor' },
-  { code:'5230', name:'Payroll Tax Expenses',                         type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Labor' },
   { code:'5300', name:'Job Travel',                                   type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:2, s:'Job Travel' },
   { code:'5310', name:'Travel - Air',                                 type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Travel' },
   { code:'5320', name:'Travel - Car Rental/Uber',                     type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Travel' },
-  { code:'5330', name:'Travel - Mileage',                             type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Travel' },
+  { code:'5330', name:'Mileage / Fuel',                               type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Travel' },
   { code:'5340', name:'Travel - Hotel/Housing',                       type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Travel' },
   { code:'5350', name:'Travel - Parking',                             type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Travel' },
   { code:'5360', name:'Travel - Meals/Per Diem',                      type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Job Travel' },
@@ -70,11 +68,8 @@ const CODES = [
   // ---- Non-Job Materials & Equipment: 7500-7525 ----
   { code:'7500', name:'Non Job Mtls / Equipmt Repair',                type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:1, s:null },
   { code:'7501', name:'Safety Materials',                             type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
-  { code:'7505', name:'Equipment Transportation',                     type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7507', name:'Small Tools',                                  type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7509', name:'Consumables-Spent,Drained,Exhausted',          type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
-  { code:'7511', name:'Equip Repair - Labor Payroll',                 type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
-  { code:'7512', name:'Equip Repair - PR taxes',                      type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7513', name:'Shipping Goods/Parts',                         type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7515', name:'Equipment rent',                               type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7516', name:'Excavator Parts / Service / Repair',           type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },

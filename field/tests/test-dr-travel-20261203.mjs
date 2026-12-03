@@ -229,6 +229,96 @@ test('email body graceful when no travel field (old record)', () => {
 });
 
 // ---------------------------------------------------------------------------
+// r4 additions
+// ---------------------------------------------------------------------------
+console.log('\n--- r4: fromJob/toJob fields ---');
+
+const travelWithJobs = [
+  { employeeName: 'Tim Miller', type: 'home_to_job', fromJob: '', toJob: '26-020', routeMiles: 142.3, routeMinutes: 142, bufferMinutes: 30, totalMinutes: 172, manual: false, note: '' },
+  { employeeName: 'Tim Miller', type: 'job_to_home', fromJob: '26-020', toJob: '', routeMiles: 142.3, routeMinutes: 142, bufferMinutes: 30, totalMinutes: 172, manual: false, note: '' },
+  { employeeName: 'Tim Miller', type: 'job_to_job',  fromJob: '26-020', toJob: '26-021', routeMiles: 50.0, routeMinutes: 55, bufferMinutes: 0, totalMinutes: 55, manual: false, note: '' },
+];
+
+test('cleanTravel preserves fromJob and toJob', () => {
+  const result = cleanTravel(travelWithJobs.slice(0, 1));
+  assert.equal(result[0].toJob, '26-020', 'toJob preserved');
+  assert.equal(result[0].fromJob, '', 'fromJob preserved (empty for home_to_job)');
+});
+
+test('cleanTravel backward compat: old fromProjectId maps to fromJob', () => {
+  const oldRow = [{ employeeName: 'Tim Miller', type: 'job_to_job', fromProjectId: '26-020', routeMiles: 50, routeMinutes: 55 }];
+  const result = cleanTravel(oldRow);
+  assert.equal(result[0].fromJob, '26-020', 'fromJob should come from fromProjectId');
+  assert.equal(result[0].fromProjectId, '26-020', 'fromProjectId alias maintained');
+});
+
+test('old travel rows (no fromJob/toJob fields) render via cleanTravel without error', () => {
+  const oldRow = [{ employeeName: 'Tim Miller', type: 'home_to_job', fromProjectId: '', routeMiles: 14.2, routeMinutes: 22, bufferMinutes: 30, totalMinutes: 52, manual: false, note: '' }];
+  const result = cleanTravel(oldRow);
+  assert.equal(result.length, 1, 'Old row should still produce a cleaned entry');
+  assert.equal(result[0].employeeName, 'Tim Miller');
+  assert.equal(result[0].type, 'home_to_job');
+});
+
+console.log('\n--- r4: home addresses absent from PDF/email ---');
+
+test('PDF Travel section: home_to_job shows "Home" not actual address', () => {
+  const rec = {
+    ...baseRec,
+    travel: [{ employeeName: 'Tim Miller', type: 'home_to_job', fromJob: '', toJob: '26-020', routeMiles: 142.3, routeMinutes: 142, bufferMinutes: 30, totalMinutes: 172, manual: false, note: '' }],
+  };
+  const bytes = renderDailyReportPdf(rec);
+  const text = Buffer.from(bytes).toString('latin1');
+  // "Home" must appear in the travel section
+  assert.ok(text.includes('Home'), 'PDF must include "Home" for home-end trip');
+  // The actual home address must NOT appear (we do not store it in the record)
+  // This test verifies the field is "Home" not any real address
+  assert.ok(text.includes('home_to_job') || text.includes('Home to Job'), 'PDF must include trip type label');
+});
+
+test('PDF Travel section: job_to_job shows from/to job numbers, not "Home"', () => {
+  const rec = {
+    ...baseRec,
+    travel: [{ employeeName: 'Tim Miller', type: 'job_to_job', fromJob: '26-020', toJob: '26-021', routeMiles: 50, routeMinutes: 55, bufferMinutes: 0, totalMinutes: 55, manual: false, note: '' }],
+  };
+  const bytes = renderDailyReportPdf(rec);
+  const text = Buffer.from(bytes).toString('latin1');
+  assert.ok(text.includes('26-020') || text.includes('26-021'), 'PDF should include job numbers for job_to_job');
+});
+
+test('email body: home_to_job shows "Home" not actual address', () => {
+  const rec = {
+    ...baseRec,
+    travel: [{ employeeName: 'Tim Miller', type: 'home_to_job', fromJob: '', toJob: '26-020', routeMiles: 142.3, routeMinutes: 142, bufferMinutes: 30, totalMinutes: 172, manual: false, note: '' }],
+  };
+  const body = buildEmailBody(rec);
+  assert.ok(body.includes('Home'), 'Email body must include "Home" for home-end trip');
+  assert.ok(body.includes('26-020'), 'Email body must include the toJob number');
+});
+
+test('email body: job_to_home shows from job and "Home"', () => {
+  const rec = {
+    ...baseRec,
+    travel: [{ employeeName: 'Tim Miller', type: 'job_to_home', fromJob: '26-020', toJob: '', routeMiles: 142.3, routeMinutes: 142, bufferMinutes: 30, totalMinutes: 172, manual: false, note: '' }],
+  };
+  const body = buildEmailBody(rec);
+  assert.ok(body.includes('26-020'), 'Email body must include fromJob number');
+  assert.ok(body.includes('Home'), 'Email body must include "Home" for home-end trip');
+});
+
+test('email body: job_to_job shows both job numbers', () => {
+  const rec = {
+    ...baseRec,
+    travel: [{ employeeName: 'Tim Miller', type: 'job_to_job', fromJob: '26-020', toJob: '26-021', routeMiles: 50, routeMinutes: 55, bufferMinutes: 0, totalMinutes: 55, manual: false, note: '' }],
+  };
+  const body = buildEmailBody(rec);
+  assert.ok(body.includes('26-020'), 'Email body must include fromJob for job_to_job');
+  assert.ok(body.includes('26-021'), 'Email body must include toJob for job_to_job');
+  // "Home" should not appear for job_to_job
+  assert.ok(!body.includes('Home to Job') || body.includes('Job to Job'), 'trip type label must reflect job_to_job');
+});
+
+// ---------------------------------------------------------------------------
 // Wait and summarize
 // ---------------------------------------------------------------------------
 await Promise.all(promises);

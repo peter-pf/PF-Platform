@@ -6,16 +6,18 @@
 // Verifies:
 //   1. areaForPath: /cost-codes.html, /cost-codes, /api/cost-codes -> field_ops.
 //   2. roleCanAccess field_ops, admin, partner all can reach field_ops area.
-//   3. EVERY role (field_ops, admin, partner, business_dev) returns exactly 55 codes.
+//   3. EVERY role (field_ops, admin, partner, business_dev) returns exactly 50 codes.
 //   4. All returned codes are in range 5000-5600 or 7500-7635 (inclusive).
 //   5. No codes outside those ranges appear for any role.
-//   6. Exact spot-check: all 55 expected codes are present.
+//   6. Exact spot-check: all 50 expected codes are present.
 //   7. Groups are exactly: Job Expenses, Non-Job Materials & Equipment,
 //      Personnel Travel - Non Job.
 //   8. No r/restricted flag leaks in any response.
 //   9. Data shape: code/name/type/jobSpecific/group/section/headingLevel on every row.
 //  10. No dollar signs or wage patterns in any name.
 //  11. Response includes ok=true and role field.
+//  12. Removed codes absent: 5215, 5230, 7505, 7511, 7512.
+//  13. 5330 renamed to "Mileage / Fuel".
 
 import { strict as assert } from 'assert';
 import { fileURLToPath } from 'url';
@@ -67,15 +69,19 @@ function inRange(code) {
 }
 
 // ---- Expected complete code list (5000-5600, 7500-7635) ----
+// 5215 (Willis Dirt Works Retainer), 5230 (Payroll Tax Expenses),
+// 7505 (Equipment Transportation), 7511 (Equip Repair - Labor Payroll),
+// 7512 (Equip Repair - PR taxes) removed per Brad 2026-12-03.
+// 5330 renamed to "Mileage / Fuel".
 const EXPECTED_CODES = [
   '5000','5050','5051','5052','5053',
   '5100','5110','5120','5130','5140','5190',
-  '5200','5210','5215','5220','5230',
+  '5200','5210','5220',
   '5300','5310','5320','5330','5340','5350','5360',
   '5400','5405','5406','5407','5408','5409','5410','5420','5430',
   '5600',
-  '7500','7501','7505','7507','7509',
-  '7511','7512','7513','7515','7516','7517','7518','7519',
+  '7500','7501','7507','7509',
+  '7513','7515','7516','7517','7518','7519',
   '7520','7521','7522','7525',
   '7600','7610','7620','7630','7635',
 ];
@@ -130,26 +136,26 @@ test('roleCanAccess partner + field_ops -> true', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 2. All roles return 55 codes (no role split)
+// 2. All roles return 50 codes (no role split)
 // ---------------------------------------------------------------------------
-console.log('\n--- All roles return 55 codes ---');
+console.log('\n--- All roles return 50 codes ---');
 
 const foBody      = await getCodes('field_ops');
 const adminBody   = await getCodes('admin');
 const partnerBody = await getCodes('partner');
 const bdBody      = await getCodes('business_dev');
 
-await test('field_ops total = 55', async () => {
-  assert.equal(foBody.total, 55, `Expected 55, got ${foBody.total}`);
+await test('field_ops total = 50', async () => {
+  assert.equal(foBody.total, 50, `Expected 50, got ${foBody.total}`);
 });
-await test('admin total = 55', async () => {
-  assert.equal(adminBody.total, 55, `Expected 55, got ${adminBody.total}`);
+await test('admin total = 50', async () => {
+  assert.equal(adminBody.total, 50, `Expected 50, got ${adminBody.total}`);
 });
-await test('partner total = 55', async () => {
-  assert.equal(partnerBody.total, 55, `Expected 55, got ${partnerBody.total}`);
+await test('partner total = 50', async () => {
+  assert.equal(partnerBody.total, 50, `Expected 50, got ${partnerBody.total}`);
 });
-await test('business_dev total = 55', async () => {
-  assert.equal(bdBody.total, 55, `Expected 55, got ${bdBody.total}`);
+await test('business_dev total = 50', async () => {
+  assert.equal(bdBody.total, 50, `Expected 50, got ${bdBody.total}`);
 });
 
 // ---------------------------------------------------------------------------
@@ -217,21 +223,21 @@ test('no 5700-5950 (removed job expense sub-groups) in any role', () => {
 });
 
 // ---------------------------------------------------------------------------
-// 5. Spot-check: all 55 expected codes present
+// 5. Spot-check: all 50 expected codes present
 // ---------------------------------------------------------------------------
-console.log('\n--- All 55 expected codes present ---');
+console.log('\n--- All 50 expected codes present ---');
 
-test('EXPECTED_CODES array has exactly 55 entries', () => {
-  assert.equal(EXPECTED_CODES.length, 55, `Expected 55 in spot-check array, got ${EXPECTED_CODES.length}`);
+test('EXPECTED_CODES array has exactly 50 entries', () => {
+  assert.equal(EXPECTED_CODES.length, 50, `Expected 50 in spot-check array, got ${EXPECTED_CODES.length}`);
 });
 
-test('field_ops: all 55 expected codes present', () => {
+test('field_ops: all 50 expected codes present', () => {
   const nums = foBody.codes.map(c => c.code);
   const missing = EXPECTED_CODES.filter(c => !nums.includes(c));
   assert.equal(missing.length, 0, `Missing from field_ops: ${missing.join(',')}`);
 });
 
-test('admin: all 55 expected codes present', () => {
+test('admin: all 50 expected codes present', () => {
   const nums = adminBody.codes.map(c => c.code);
   const missing = EXPECTED_CODES.filter(c => !nums.includes(c));
   assert.equal(missing.length, 0, `Missing from admin: ${missing.join(',')}`);
@@ -347,6 +353,50 @@ test('field_ops response includes role=field_ops', () => {
 });
 test('admin response includes role=admin', () => {
   assert.equal(adminBody.role, 'admin');
+});
+
+// ---------------------------------------------------------------------------
+// 12. Removed codes absent (5215, 5230, 7505, 7511, 7512)
+// ---------------------------------------------------------------------------
+console.log('\n--- Removed codes absent ---');
+
+const R4_REMOVED = ['5215', '5230', '7505', '7511', '7512'];
+
+test('5215 (Willis Dirt Works Retainer) absent for field_ops', () => {
+  assert.ok(!foBody.codes.map(c => c.code).includes('5215'), '5215 must be absent');
+});
+test('5230 (Payroll Tax Expenses) absent for field_ops', () => {
+  assert.ok(!foBody.codes.map(c => c.code).includes('5230'), '5230 must be absent');
+});
+test('7505 (Equipment Transportation) absent for field_ops', () => {
+  assert.ok(!foBody.codes.map(c => c.code).includes('7505'), '7505 must be absent');
+});
+test('7511 (Equip Repair - Labor Payroll) absent for field_ops', () => {
+  assert.ok(!foBody.codes.map(c => c.code).includes('7511'), '7511 must be absent');
+});
+test('7512 (Equip Repair - PR taxes) absent for field_ops', () => {
+  assert.ok(!foBody.codes.map(c => c.code).includes('7512'), '7512 must be absent');
+});
+test('all 5 removed codes absent for admin', () => {
+  const nums = adminBody.codes.map(c => c.code);
+  const found = R4_REMOVED.filter(c => nums.includes(c));
+  assert.equal(found.length, 0, `Removed codes still in admin: ${found.join(',')}`);
+});
+
+// ---------------------------------------------------------------------------
+// 13. 5330 renamed to "Mileage / Fuel"
+// ---------------------------------------------------------------------------
+console.log('\n--- 5330 renamed ---');
+
+test('5330 name is "Mileage / Fuel" for field_ops', () => {
+  const c = foBody.codes.find(c => c.code === '5330');
+  assert.ok(c, '5330 must still be present');
+  assert.equal(c.name, 'Mileage / Fuel', `Expected "Mileage / Fuel", got "${c.name}"`);
+});
+test('5330 name is "Mileage / Fuel" for admin', () => {
+  const c = adminBody.codes.find(c => c.code === '5330');
+  assert.ok(c, '5330 must still be present');
+  assert.equal(c.name, 'Mileage / Fuel', `Expected "Mileage / Fuel", got "${c.name}"`);
 });
 
 // ---------------------------------------------------------------------------
