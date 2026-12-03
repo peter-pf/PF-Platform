@@ -268,30 +268,50 @@ function cleanDelayEntries(input) {
 }
 
 // Rebuild a clean TRAVEL array for the drive-time beta. Each entry:
-//   {employeeName, type, fromJob, toJob, fromProjectId,
-//    routeMiles, routeMinutes, bufferMinutes, totalMinutes, manual, note}
+//   {employeeName, fromType, toType, fromJob, toJob, type (derived),
+//    fromProjectId (alias), routeMiles, routeMinutes, bufferMinutes,
+//    totalMinutes, manual, note}
 // NO $. Travel minutes are hours-worked data for payroll, not a dollar amount.
-// BACKWARD COMPAT: old records without a travel field load fine (treated as []).
-//   fromJob/toJob added in r4. Old rows that only have fromProjectId map it to
-//   fromJob automatically; toJob defaults to empty (resolved at display time).
-// BETA: the array is accepted from admin/partner sessions; stripped for field_ops
-// (enforced in buildBody by the caller, which passes the session role).
+// BACKWARD COMPAT:
+//   r4 shape: {type:'home_to_job'|'job_to_home'|'job_to_job', fromJob, toJob} —
+//   mapped to fromType/toType on read.
+//   r5 shape: {fromType:'home'|'job', fromJob, toType:'home'|'job', toJob} —
+//   deriveType stored for PDF/email readers that use the old 'type' field.
+// BETA: accepted from admin/partner; stripped for field_ops by buildBody caller.
 // PAYROLL NOTE: CONFIRM OT treatment with OneDigital before go-live.
-const VALID_TRAVEL_TYPES = { home_to_job: 1, job_to_home: 1, job_to_job: 1 };
 function cleanTravel(input) {
   if (!Array.isArray(input)) return [];
   const out = [];
   for (const r of input.slice(0, MAX_TRAVEL_ROWS)) {
     if (!r || typeof r !== 'object') continue;
-    const employeeName  = s(r.employeeName, MAX_SHORT);
-    const type          = s(r.type, MAX_SHORT);
-    // r4: use fromJob/toJob; fall back to fromProjectId for backward compat.
+    const employeeName = s(r.employeeName, MAX_SHORT);
+    if (!employeeName) continue; // nameless travel entry can't be used for OT
+
+    // Normalize to fromType/toType shape.
+    // Accept r5 shape (fromType/toType) or r4 shape (type=home_to_job etc.).
+    let fromType = s(r.fromType, 20).toLowerCase();
+    let toType   = s(r.toType,   20).toLowerCase();
+    if ((!fromType || !toType) && r.type) {
+      const t = s(r.type, MAX_SHORT);
+      if (t === 'home_to_job')  { fromType = 'home'; toType = 'job'; }
+      else if (t === 'job_to_home') { fromType = 'job'; toType = 'home'; }
+      else if (t === 'job_to_job')  { fromType = 'job'; toType = 'job'; }
+    }
+    if (fromType !== 'home' && fromType !== 'job') fromType = '';
+    if (toType   !== 'home' && toType   !== 'job') toType = '';
+    // Skip rows with no recognizable trip type
+    if (!fromType || !toType) continue;
+
+    // Derive old 'type' field for backward-compat readers (PDF, email)
+    let derivedType = '';
+    if (fromType === 'home' && toType === 'job')  derivedType = 'home_to_job';
+    else if (fromType === 'job' && toType === 'home') derivedType = 'job_to_home';
+    else if (fromType === 'job' && toType === 'job')  derivedType = 'job_to_job';
+
+    // fromJob/toJob — project numbers for the 'job' ends.
     const fromJob = s(r.fromJob || r.fromProjectId, MAX_SHORT);
     const toJob   = s(r.toJob, MAX_SHORT);
-    // Skip rows with no employee name — a nameless travel entry can't be used for OT.
-    if (!employeeName) continue; // skip wholly empty rows
-    // Validate travel type
-    const validType = VALID_TRAVEL_TYPES[type] ? type : '';
+
     // Server-computed numeric fields — accept only finite numbers or null.
     function safeNum(v) {
       if (v == null) return null;
@@ -305,9 +325,11 @@ function cleanTravel(input) {
     const manual        = !!r.manual;
     const note          = s(r.note, MAX_TRAVEL_NOTE);
     out.push({
-      employeeName, type: validType,
+      employeeName,
+      fromType, toType,         // r5 shape
       fromJob, toJob,
-      fromProjectId: fromJob,  // backward compat alias kept for old schema readers
+      type: derivedType,         // backward compat (PDF, old readers)
+      fromProjectId: fromJob,    // backward compat alias
       routeMiles, routeMinutes, bufferMinutes, totalMinutes,
       manual, note,
     });

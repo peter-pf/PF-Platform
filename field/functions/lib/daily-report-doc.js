@@ -165,10 +165,33 @@ export function renderDailyReportPdf(rec) {
   // PAYROLL NOTE: OT treatment confirmed as weekly-40 basis (Brad 2026-12-02).
   const travelEntries = Array.isArray(rec.travel) ? rec.travel.filter((t) => t && t.employeeName) : [];
   if (travelEntries.length) {
-    const typeLabel = { home_to_job: 'Home to Job', job_to_home: 'Job to Home', job_to_job: 'Job to Job' };
+    const typeLabelMap = { home_to_job: 'Home to Job', job_to_home: 'Job to Home', job_to_job: 'Job to Job' };
+    // Build from/to labels — NEVER expose home address; use "Home" for home-end trips.
+    // Supports r5 shape (fromType/toType) and r4 shape (type).
+    function tripLabels(t) {
+      if (t.fromType || t.toType) {
+        return {
+          from: t.fromType === 'home' ? 'Home' : (t.fromJob || t.fromProjectId || '-'),
+          to:   t.toType   === 'home' ? 'Home' : (t.toJob || '-'),
+        };
+      }
+      // r4 fallback
+      if (t.type === 'job_to_job')  return { from: t.fromJob || t.fromProjectId || '-', to: t.toJob || '-' };
+      if (t.type === 'job_to_home') return { from: t.fromJob || t.fromProjectId || '-', to: 'Home' };
+      return { from: 'Home', to: t.toJob || '-' }; // home_to_job
+    }
+    function tripTypeLabel(t) {
+      if (t.fromType || t.toType) {
+        if (t.fromType === 'home' && t.toType === 'job')  return 'Home to Job';
+        if (t.fromType === 'job'  && t.toType === 'home') return 'Job to Home';
+        if (t.fromType === 'job'  && t.toType === 'job')  return 'Job to Job';
+      }
+      return typeLabelMap[t.type] || t.type || '-';
+    }
     doc.heading('Travel (Beta)');
     for (const t of travelEntries) {
-      const tl = typeLabel[t.type] || t.type || '-';
+      const tl = tripTypeLabel(t);
+      const { from: fromLabel, to: toLabel } = tripLabels(t);
       const milesStr = t.routeMiles != null ? `${t.routeMiles} mi` : '?';
       const rawMin   = t.routeMinutes != null ? t.routeMinutes : 0;
       const bufMin   = t.bufferMinutes != null ? t.bufferMinutes : 0;
@@ -178,14 +201,7 @@ export function renderDailyReportPdf(rec) {
       const totLabel = `${totH > 0 ? totH + 'h ' : ''}${totM}m`;
       const manualFlag = t.manual ? ' [manual entry]' : '';
       const noteStr    = t.note ? `  Note: ${t.note}` : '';
-      // r4: show from/to jobs. NEVER expose home addresses — show "Home" for home-end trips.
-      const fromLabel = t.type === 'job_to_job'
-        ? (t.fromJob || t.fromProjectId || '-')
-        : (t.type === 'job_to_home' ? (t.fromJob || t.fromProjectId || '-') : 'Home');
-      const toLabel = t.type === 'job_to_job' || t.type === 'home_to_job'
-        ? (t.toJob || '-')
-        : 'Home';
-      const routeStr = fromLabel !== '-' || toLabel !== '-'
+      const routeStr = (fromLabel !== '-' || toLabel !== '-')
         ? ` (${fromLabel} to ${toLabel})`
         : '';
       doc.table([{
@@ -363,23 +379,32 @@ export function buildEmailBody(rec) {
   }
   if (rec.safety && rec.safety.trim()) lines.push(`Safety: ${rec.safety.trim().slice(0, 200)}`);
   // Travel (drive-time beta) — only included when the record has travel entries.
-  // r4: show from/to jobs. NEVER expose home addresses — show "Home" for home-end trips.
+  // NEVER expose home addresses — use "Home" for home-end trips.
+  // Supports r5 shape (fromType/toType) and r4 shape (type).
   const emailTravel = Array.isArray(rec.travel) ? rec.travel.filter((t) => t && t.employeeName) : [];
   if (emailTravel.length) {
-    const typeLabel = { home_to_job: 'Home to Job', job_to_home: 'Job to Home', job_to_job: 'Job to Job' };
+    const typeLabelMap2 = { home_to_job: 'Home to Job', job_to_home: 'Job to Home', job_to_job: 'Job to Job' };
+    function emailTripLabels(t) {
+      if (t.fromType || t.toType) {
+        return {
+          from: t.fromType === 'home' ? 'Home' : (t.fromJob || t.fromProjectId || '-'),
+          to:   t.toType   === 'home' ? 'Home' : (t.toJob || '-'),
+          tl:   t.fromType === 'home' ? 'Home to Job' : (t.toType === 'home' ? 'Job to Home' : 'Job to Job'),
+        };
+      }
+      return {
+        from: t.type === 'job_to_job' || t.type === 'job_to_home' ? (t.fromJob || t.fromProjectId || '-') : 'Home',
+        to:   t.type === 'job_to_job' || t.type === 'home_to_job' ? (t.toJob || '-') : 'Home',
+        tl:   typeLabelMap2[t.type] || t.type || '-',
+      };
+    }
     lines.push('Travel (beta):');
     for (const t of emailTravel) {
-      const tl = typeLabel[t.type] || t.type || '-';
+      const { from: fromLabel, to: toLabel, tl } = emailTripLabels(t);
       const totMin = t.totalMinutes != null ? t.totalMinutes : ((t.routeMinutes || 0) + (t.bufferMinutes || 0));
       const totH   = Math.floor(totMin / 60);
       const totM   = totMin % 60;
       const dur    = `${totH > 0 ? totH + 'h ' : ''}${totM}m`;
-      const fromLabel = t.type === 'job_to_job'
-        ? (t.fromJob || t.fromProjectId || '-')
-        : (t.type === 'job_to_home' ? (t.fromJob || t.fromProjectId || '-') : 'Home');
-      const toLabel = t.type === 'job_to_job' || t.type === 'home_to_job'
-        ? (t.toJob || '-')
-        : 'Home';
       lines.push(`  - ${t.employeeName}: ${tl} (${fromLabel} to ${toLabel}) - ${t.routeMiles != null ? t.routeMiles + ' mi' : '?'}, ${dur}${t.manual ? ' [manual]' : ''}`);
     }
   }

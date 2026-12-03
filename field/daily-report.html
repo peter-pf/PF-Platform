@@ -85,13 +85,18 @@
   #mod-daily-reports .dr-up-row.err .dr-up-stat{color:var(--red);}
   #mod-daily-reports .dr-up-msg{font-size:12px;margin-top:6px;}
   #mod-daily-reports input[type=file]:disabled{opacity:.55;cursor:not-allowed;}
-  /* ---- drive-time travel (beta) ---- */
-  #sec-travel{background:rgba(0,109,176,.04);border-radius:8px;border:1px dashed var(--accent-light);}
-  [data-theme="dark"] #sec-travel{background:rgba(0,109,176,.08);}
-  #mod-daily-reports .dr-travel-row{border:1px solid var(--border);border-radius:7px;padding:10px 12px;margin-bottom:8px;background:var(--surface-2);}
-  #mod-daily-reports .dr-travel-row .dr-travel-computed{font-size:12px;color:var(--text-2);margin:6px 0 2px;padding:5px 8px;background:var(--surface-3);border-radius:4px;min-height:24px;}
-  #mod-daily-reports .dr-travel-row .dr-travel-loading{font-size:12px;color:var(--text-3);font-style:italic;}
-  #mod-daily-reports .dr-travel-row .dr-travel-manual{font-size:12px;color:var(--amber);}
+  /* ---- drive-time travel (beta) — embedded in crew rows ---- */
+  #mod-daily-reports .dr-crew-item{margin-bottom:4px;}
+  #mod-daily-reports .dr-travel-panel{border:1px solid var(--accent-light);border-radius:7px;padding:10px 12px;margin-top:4px;background:rgba(0,109,176,.04);}
+  [data-theme="dark"] #mod-daily-reports .dr-travel-panel{background:rgba(0,109,176,.08);}
+  #mod-daily-reports .dr-tp-row{display:flex;flex-wrap:wrap;gap:8px;}
+  #mod-daily-reports .dr-tp-col{flex:1 1 160px;min-width:0;}
+  #mod-daily-reports .dr-tp-lbl{display:block;font-size:11px;text-transform:uppercase;color:var(--text-3);margin-bottom:2px;}
+  #mod-daily-reports .dr-tp-computed{font-size:12px;color:var(--text-2);margin:6px 0 2px;padding:5px 8px;background:var(--surface-3);border-radius:4px;min-height:24px;}
+  #mod-daily-reports .dr-tp-note-wrap{margin-top:4px;}
+  #mod-daily-reports .dr-tyn{font-size:12px;padding:3px 6px;border-radius:5px;width:auto;min-width:0;}
+  #mod-daily-reports .dr-travel-loading{font-size:12px;color:var(--text-3);font-style:italic;}
+  #mod-daily-reports .dr-travel-manual{font-size:12px;color:var(--amber);}
   #mod-daily-reports .dr-travel-math{line-height:1.6;}
   #mod-daily-reports .dr-travel-addr-lbl{font-weight:600;min-width:40px;display:inline-block;}
   #mod-daily-reports .dr-travel-beta-note{font-size:12px;color:var(--text-3);margin:0 0 10px;padding:7px 10px;background:rgba(210,153,34,.09);border:1px solid rgba(210,153,34,.3);border-radius:5px;}
@@ -391,21 +396,6 @@
         </div>
       </div>
 
-      <!-- Travel (drive-time BETA) — directly below Crew & Hours, hidden for field_ops -->
-      <div class="form-section" id="sec-travel" style="display:none">
-        <div class="form-section-hd">
-          <h2><span class="section-num" id="sn-travel">9</span> Travel <span class="dr-status draft" style="margin-left:6px;font-size:11px;vertical-align:middle;">Beta</span></h2>
-          <button type="button" class="section-toggle" data-target="sb-travel" aria-expanded="true" aria-label="Toggle Travel section">
-            <svg viewBox="0 0 20 20" fill="currentColor" aria-hidden="true" style="width:18px;height:18px"><path fill-rule="evenodd" d="M5.293 7.293a1 1 0 011.414 0L10 10.586l3.293-3.293a1 1 0 111.414 1.414l-4 4a1 1 0 01-1.414 0l-4-4a1 1 0 010-1.414z" clip-rule="evenodd"/></svg>
-          </button>
-        </div>
-        <div class="section-body" id="sb-travel">
-          <p class="dr-travel-beta-note">Beta. Visible to owners only. Drive time counts toward weekly 40h OT threshold (hourly employees only). Confirm pay treatment with OneDigital before go-live.</p>
-          <div id="drTravel"></div>
-          <button type="button" class="btn btn-sm" id="drAddTravel" style="margin-top:6px">+ Add travel entry</button>
-        </div>
-      </div>
-
       <!-- Section 4: Equipment -->
       <div class="form-section" id="sec-equipment">
         <div class="form-section-hd">
@@ -701,16 +691,15 @@ try {
     draftSavedAt: null,    // ISO timestamp of last successful draft save
     lists: { ownedEquipment:[], personnel:[], foremen:[], rentalCategories:[], maintenanceCategories:[], maintenanceSubcategories:{} },
     projects: [],
-    crew: [{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:true},{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false},{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false}],
+    crew: [{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:true,travelEnabled:false,travel:null},{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false,travelEnabled:false,travel:null},{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false,travelEnabled:false,travel:null}],
     owned: [{machine:'',hours:''},{machine:'',hours:''}],
     rental: [{category:'',hours:''},{category:'',hours:''}],
     maintenance: [],
     delayEntries: [{description:'',downtimeHours:''}],
     future: [{equipment:'',description:''}],
     attachments: { handlogs:[], guhma:[], photos:[], predrill:[], obs_photos:[] },
-    // BETA: drive-time travel entries. Only visible to admin/partner.
-    // Stored as [{employeeName, type, fromProjectId, routeMiles, routeMinutes,
-    //             bufferMinutes, totalMinutes, manual, note, _loading}]
+    // BETA: drive-time travel entries — now embedded in crew members (travelEnabled/travel).
+    // Legacy array kept for backward-compat load paths; not used for rendering.
     travel: [],
   };
 
@@ -860,9 +849,10 @@ try {
     }
     renderDelays();
     if(Array.isArray(b.crew)&&b.crew.length){
-      var crew=b.crew.map(function(m){return{name:m.name||'',start:m.start||'',end:m.end||'',hours:(m.hours!=null?m.hours:''),costCode:m.costCode||'',perDiem:!!m.perDiem,auto:false};});
-      while(crew.length<1)crew.push({name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false});
+      var crew=b.crew.map(function(m){return{name:m.name||'',start:m.start||'',end:m.end||'',hours:(m.hours!=null?m.hours:''),costCode:m.costCode||'',perDiem:!!m.perDiem,auto:false,travelEnabled:false,travel:null};});
+      while(crew.length<1)crew.push({name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false,travelEnabled:false,travel:null});
       state.crew=crew;
+      applyTravelToCrewFromArray(b.travel);
     }
     if(Array.isArray(b.equipmentOwned)&&b.equipmentOwned.length){
       state.owned=b.equipmentOwned.map(function(e){return{machine:e.machine||'',hours:(e.hours!=null?e.hours:'')};});
@@ -873,20 +863,7 @@ try {
       if(!state.rental.length)state.rental=[{category:'',hours:''}];
     }
     if(b.foreman)applyForemanToCrew(b.foreman);
-    if(Array.isArray(b.travel)){
-      state.travel=b.travel.map(function(t){return{
-        employeeName:t.employeeName||'',type:t.type||'',
-        fromJob:t.fromJob||t.fromProjectId||'',  // r4: backward compat
-        toJob:t.toJob||'',
-        routeMiles:t.routeMiles!=null?t.routeMiles:null,
-        routeMinutes:t.routeMinutes!=null?t.routeMinutes:null,
-        bufferMinutes:t.bufferMinutes!=null?t.bufferMinutes:null,
-        totalMinutes:t.totalMinutes!=null?t.totalMinutes:null,
-        fromAddress:null,toAddress:null,
-        manual:!!t.manual,note:t.note||'',manualMinutes:t.manualMinutes||''
-      };});
-      renderTravel();
-    }
+    // Travel is applied to crew members; applyTravelToCrewFromArray called after crew is built above.
     renderCrew();renderOwned();renderRental();
     updateUploadEnabled();updateDraftBanner(null);updateCopyPrevBtn();
     msg('Draft restored from device.',true);
@@ -1043,9 +1020,7 @@ try {
     var wrap=document.getElementById('drWrap');
     var me=window.PF_ME||{};
     state.priv=(me.role==='admin'||me.role==='partner');
-    // Show the Travel section to admin/partner (drive-time beta testers).
-    // Field crew (field_ops) never see it. The server enforces this independently.
-    if(state.priv)showTravelSection();
+    // Travel column appears in renderCrew() automatically for state.priv sessions.
     Promise.all([api('/api/field-lists'),api('/api/daily-report'),loadProjects()]).then(function(rs){
       var lr=rs[0],dr=rs[1];
       if(dr.status===403){if(noData)noData.style.display='block';if(wrap)wrap.style.display='none';return;}
@@ -1129,7 +1104,8 @@ try {
     var canRemove=state.crew.length>1;
     host.innerHTML=state.crew.map(function(m,i){
       var sp=drDaySplit(m.hours);
-      return '<div class="dr-row">'
+      var row='<div class="dr-crew-item">'
+        +'<div class="dr-row">'
         +'<select class="nm" data-i="'+i+'" data-f="name">'+opts(state.lists.personnel,m.name,'Crew member')+'</select>'
         +'<input class="tm" data-i="'+i+'" data-f="start" type="time" title="Start time" aria-label="Start time" value="'+E(m.start)+'">'
         +'<input class="tm" data-i="'+i+'" data-f="end" type="time" title="End time" aria-label="End time" value="'+E(m.end)+'">'
@@ -1139,13 +1115,41 @@ try {
         +'</span>'
         +'<input class="cc" data-i="'+i+'" data-f="costCode" placeholder="Cost Code" value="'+E(m.costCode)+'">'
         +'<label class="dr-pd" title="Only check if this employee is staying overnight in a hotel for PF work more than 50 miles from home.">'
-        +'<input type="checkbox" data-pd="'+i+'"'+(m.perDiem?' checked':'')+' aria-label="Per Diem for crew member '+i+'"> Per Diem <span class="dr-flag">(Beta)</span></label>'
-        +(canRemove?'<button type="button" class="dr-rm" data-crm="'+i+'" aria-label="Remove crew member">Remove</button>':'')
+        +'<input type="checkbox" data-pd="'+i+'"'+(m.perDiem?' checked':'')+' aria-label="Per Diem for crew member '+i+'"> Per Diem <span class="dr-flag">(Beta)</span></label>';
+      // Travel Yes/No — owner sessions only (admin/partner)
+      if(state.priv){
+        row+='<select class="dr-tyn" data-ci="'+i+'" aria-label="Travel for crew member '+i+'">'
+          +'<option value="">No travel</option>'
+          +'<option value="1"'+(m.travelEnabled?' selected':'')+'>Travel</option>'
+          +'</select>';
+      }
+      row+=(canRemove?'<button type="button" class="dr-rm" data-crm="'+i+'" aria-label="Remove crew member">Remove</button>':'')
         +'</div>';
+      // Travel sub-panel (owner only, when travelEnabled)
+      if(state.priv&&m.travelEnabled){
+        var t=m.travel||emptyTravel();
+        var fromVal=locVal(t.fromType,t.fromJob);
+        var toVal=locVal(t.toType,t.toJob);
+        row+='<div class="dr-travel-panel">'
+          +'<p class="dr-travel-beta-note">Beta. Drive time counts toward weekly 40h OT threshold (hourly). Confirm pay treatment with OneDigital before go-live.</p>'
+          +'<div class="dr-tp-row">'
+          +'<div class="dr-tp-col"><label class="dr-tp-lbl">Starting location</label>'
+          +'<select class="dr-tp-loc" data-ci="'+i+'" data-tf="from">'+buildLocOpts(fromVal)+'</select></div>'
+          +'<div class="dr-tp-col"><label class="dr-tp-lbl">Ending location</label>'
+          +'<select class="dr-tp-loc" data-ci="'+i+'" data-tf="to">'+buildLocOpts(toVal)+'</select></div>'
+          +'</div>'
+          +'<div class="dr-tp-computed" data-tpc="'+i+'">'+renderCrewTravelComputed(m,i)+'</div>'
+          +'<div class="dr-tp-note-wrap"><input type="text" class="dr-tp-note" data-ci="'+i+'" placeholder="Note (optional)" maxlength="300" value="'+E(t.note||'')+'"></div>'
+          +'</div>';
+      }
+      row+='</div>';
+      return row;
     }).join('');
+    // Wire crew field inputs
     host.querySelectorAll('[data-i]').forEach(function(el){
       el.addEventListener('input',function(){
         var i=+this.getAttribute('data-i'),f=this.getAttribute('data-f');
+        if(!state.crew[i])return;
         state.crew[i][f]=this.value;
         if(f==='name') state.crew[i].auto=false;
         if(f==='start'||f==='end') recalcCrewHours(i);
@@ -1163,6 +1167,52 @@ try {
         if(state.crew.length<=1)return;
         state.crew.splice(+this.getAttribute('data-crm'),1);
         renderCrew();
+      });
+    });
+    // Wire Travel Yes/No toggles (owner only)
+    host.querySelectorAll('.dr-tyn').forEach(function(sel){
+      sel.addEventListener('change',function(){
+        var ci=+this.getAttribute('data-ci');
+        if(!state.crew[ci])return;
+        state.crew[ci].travelEnabled=!!this.value;
+        if(!state.crew[ci].travelEnabled){
+          state.crew[ci].travel=null;
+        }else if(!state.crew[ci].travel){
+          state.crew[ci].travel=emptyTravel();
+        }
+        renderCrew();
+      });
+    });
+    // Wire location selects
+    host.querySelectorAll('.dr-tp-loc').forEach(function(sel){
+      sel.addEventListener('change',function(){
+        var ci=+this.getAttribute('data-ci');
+        var tf=this.getAttribute('data-tf');
+        if(!state.crew[ci]||!state.crew[ci].travel)return;
+        var loc=decodeLocVal(this.value);
+        var t=state.crew[ci].travel;
+        if(tf==='from'){t.fromType=loc.type;t.fromJob=loc.job;}
+        else{t.toType=loc.type;t.toJob=loc.job;}
+        // Reset computed result before re-fetch
+        t.routeMiles=null;t.routeMinutes=null;t.bufferMinutes=null;t.totalMinutes=null;
+        t.fromAddress=null;t.toAddress=null;t.manual=false;t._error=null;t.manualMinutes='';
+        fetchDriveTimeForCrew(ci);
+      });
+    });
+    // Wire note input
+    host.querySelectorAll('.dr-tp-note').forEach(function(inp){
+      inp.addEventListener('input',function(){
+        var ci=+this.getAttribute('data-ci');
+        if(!state.crew[ci]||!state.crew[ci].travel)return;
+        state.crew[ci].travel.note=this.value;
+      });
+    });
+    // Wire manual minutes input
+    host.querySelectorAll('input[data-ci][data-tf="manualMinutes"]').forEach(function(inp){
+      inp.addEventListener('input',function(){
+        var ci=+this.getAttribute('data-ci');
+        if(!state.crew[ci]||!state.crew[ci].travel)return;
+        state.crew[ci].travel.manualMinutes=this.value;
       });
     });
   }
@@ -1368,19 +1418,13 @@ try {
     var fm=document.getElementById('drForeman');
     if(fm&&!fm.dataset.wired){fm.dataset.wired='1';fm.addEventListener('change',function(){applyForemanToCrew(this.value);scheduleOfflineSave();});}
     var ac=document.getElementById('drAddCrew');
-    if(ac&&!ac.dataset.wired){ac.dataset.wired='1';ac.addEventListener('click',function(){state.crew.push({name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false});renderCrew();});}
+    if(ac&&!ac.dataset.wired){ac.dataset.wired='1';ac.addEventListener('click',function(){state.crew.push({name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false,travelEnabled:false,travel:null});renderCrew();});}
     var ao=document.getElementById('drAddOwned');
     if(ao&&!ao.dataset.wired){ao.dataset.wired='1';ao.addEventListener('click',function(){state.owned.push({machine:'',hours:''});renderOwned();});}
     var ar=document.getElementById('drAddRental');
     if(ar&&!ar.dataset.wired){ar.dataset.wired='1';ar.addEventListener('click',function(){state.rental.push({category:'',hours:''});renderRental();});}
     var af=document.getElementById('drAddFuture');
     if(af&&!af.dataset.wired){af.dataset.wired='1';af.addEventListener('click',function(){state.future.push({equipment:'',description:''});renderFuture();});}
-    // Travel section (beta — only wired when section is visible to admin/partner)
-    var at=document.getElementById('drAddTravel');
-    if(at&&!at.dataset.wired){at.dataset.wired='1';at.addEventListener('click',function(){
-      state.travel.push({employeeName:'',type:'',fromJob:'',toJob:'',routeMiles:null,routeMinutes:null,bufferMinutes:null,totalMinutes:null,fromAddress:null,toAddress:null,manual:false,note:'',manualMinutes:''});
-      renderTravel();scheduleOfflineSave();
-    });}
     var ad=document.getElementById('drAddDelay');
     if(ad&&!ad.dataset.wired){ad.dataset.wired='1';ad.addEventListener('click',function(){state.delayEntries.push({description:'',downtimeHours:''});renderDelays();});}
     var sd=document.getElementById('drSaveDraft');
@@ -1608,90 +1652,68 @@ try {
   }
 
   // ============================================================
-  // TRAVEL (drive-time BETA) — admin/partner only
+  // TRAVEL (drive-time BETA) — embedded in Crew & Hours rows
+  // Visible only to admin/partner (state.priv). One trip per crew member per day.
   // ============================================================
-  var TRAVEL_TYPES=[
-    {value:'home_to_job',label:'Home to Job'},
-    {value:'job_to_home',label:'Job to Home'},
-    {value:'job_to_job', label:'Job to Job'},
-  ];
 
-  // Show the Travel section (admin/partner only). Called from load() after me check.
-  function showTravelSection(){
-    var sec=document.getElementById('sec-travel');
-    if(sec)sec.style.display='';
+  // Build an empty travel state object for one crew member.
+  function emptyTravel(){
+    return{fromType:'',fromJob:'',toType:'',toJob:'',
+      routeMiles:null,routeMinutes:null,bufferMinutes:null,totalMinutes:null,
+      fromAddress:null,toAddress:null,
+      manual:false,note:'',manualMinutes:'',
+      _loading:false,_fallbackReason:'',_missingProject:null,_error:null};
   }
 
-  function travelTypeLabel(v){
-    for(var i=0;i<TRAVEL_TYPES.length;i++){if(TRAVEL_TYPES[i].value===v)return TRAVEL_TYPES[i].label;}
-    return v||'-';
-  }
-
-  // Fetch a route estimate from the server. Updates state.travel[i] in place and
-  // re-renders.
-  function fetchDriveTime(i){
-    var t=state.travel[i];
-    if(!t||!t.type)return;
-    var pid=(document.getElementById('drProject')||{}).value||'';
-    if(!pid){return;}
-    // For job_to_job: need both fromJob and toJob
-    if(t.type==='job_to_job'&&(!t.fromJob||!t.toJob)){return;}
-    // For home_to_job: need toJob (default = current report project)
-    var effectiveToJob=t.toJob||pid;
-    // For job_to_home: need fromJob (default = current report project)
-    var effectiveFromJob=t.fromJob||pid;
-    if(t.type==='home_to_job'&&!effectiveToJob){return;}
-    if(t.type==='job_to_home'&&!effectiveFromJob){return;}
-    t._loading=true;
-    t.routeMiles=null;t.routeMinutes=null;t.bufferMinutes=null;t.totalMinutes=null;
-    t.fromAddress=null;t.toAddress=null;t.manual=false;
-    renderTravel();
-    var body={
-      travelType:t.type,
-      employeeName:t.employeeName||'',
-      toJob:effectiveToJob,
-      fromJob:effectiveFromJob
-    };
-    fetch('/api/drive-time',{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
-      .then(function(r){return r.json();})
-      .then(function(d){
-        if(!state.travel[i]){return;}
-        state.travel[i]._loading=false;
-        if(d&&d.ok){
-          state.travel[i].routeMiles=d.routeMiles;
-          state.travel[i].routeMinutes=d.routeMinutes;
-          state.travel[i].bufferMinutes=d.bufferMinutes;
-          state.travel[i].totalMinutes=d.totalMinutes;
-          state.travel[i].fromAddress=d.fromAddress||null;
-          state.travel[i].toAddress=d.toAddress||null;
-          state.travel[i].manual=false;
-        } else {
-          state.travel[i].manual=true;
-          state.travel[i]._fallbackReason=(d&&d.reason)||'estimate_unavailable';
-          state.travel[i]._missingProject=(d&&d.missingProject)||null;
-        }
-        renderTravel();
-      })
-      .catch(function(){
-        if(!state.travel[i]){return;}
-        state.travel[i]._loading=false;
-        state.travel[i].manual=true;
-        state.travel[i]._fallbackReason='network_error';
-        renderTravel();
+  // Build <option> list for a location picker: Home + all active jobs.
+  // selectedVal: '' | 'home' | 'job:<projectId>'
+  function buildLocOpts(selectedVal){
+    var out='<option value="">Select location</option>';
+    out+='<option value="home"'+(selectedVal==='home'?' selected':'')+'>Home</option>';
+    var projects=state.projects||[];
+    if(projects.length){
+      out+='<optgroup label="Jobs">';
+      projects.forEach(function(p){
+        var val='job:'+String(p.id);
+        out+='<option value="'+E(val)+'"'+(selectedVal===val?' selected':'')+'>'+E(p.label)+'</option>';
       });
+      out+='</optgroup>';
+    }
+    return out;
   }
 
-  function renderTravelComputed(t){
-    if(t._loading){return '<span class="dr-travel-loading">Computing route...</span>';}
+  // Decode a location picker value to {type, job}.
+  function decodeLocVal(v){
+    if(!v)return{type:'',job:''};
+    if(v==='home')return{type:'home',job:''};
+    if(v.indexOf('job:')===0)return{type:'job',job:v.slice(4)};
+    return{type:'',job:''};
+  }
+
+  // Encode type+job back to a picker value.
+  function locVal(type,job){
+    if(type==='home')return'home';
+    if(type==='job'&&job)return'job:'+job;
+    return'';
+  }
+
+  // Render the computed math block for one crew member's travel.
+  function renderCrewTravelComputed(m,i){
+    var t=m.travel;
+    if(!t)return'';
+    if(t._loading)return'<span class="dr-travel-loading">Computing route...</span>';
+    if(t._error)return'<span class="dr-travel-manual">'+E(t._error)+'</span>';
     if(t.manual){
       var reason=t._fallbackReason||'';
       var missing=t._missingProject?(' (job '+E(t._missingProject)+')'):'';
-      var msg=reason==='no_home_address'?('No home address on file for '+E(t.employeeName||'this person')+'. Ask admin to add it.')
-             :reason==='no_job_address'?('Job'+missing+' has no address. Set it on the Drive-Time admin page.')
-             :'Estimate unavailable.';
-      return '<span class="dr-travel-manual">'+msg+' Manual minutes: <input type="number" class="hr" data-i="'+t._idx+'" data-f="manualMinutes" placeholder="Min" inputmode="numeric" value="'+E(t.manualMinutes||'')+'" style="width:80px;display:inline-block;"></span>';
+      var msg2=reason==='no_home_address'?('No home address on file for '+E(m.name||'this person')+'. Ask admin to add it.')
+              :reason==='no_job_address'?('Job'+missing+' has no address. Set it on the Drive-Time admin page.')
+              :'Estimate unavailable.';
+      return'<span class="dr-travel-manual">'+msg2+' Manual minutes: <input type="number" class="hr" data-ci="'+i+'" data-tf="manualMinutes" placeholder="Min" inputmode="numeric" value="'+E(t.manualMinutes||'')+'" style="width:80px;display:inline-block;"></span>';
     }
-    if(t.routeMiles==null&&t.routeMinutes==null){return '<span class="dr-travel-loading">Select crew member and trip details to compute route.</span>';}
+    if(t.routeMiles==null&&t.routeMinutes==null){
+      return'<span class="dr-travel-loading">Select starting and ending location to compute route.</span>';
+    }
     var totMin=t.totalMinutes!=null?t.totalMinutes:((t.routeMinutes||0)+(t.bufferMinutes||0));
     var totH=Math.floor(totMin/60),totM=totMin%60;
     var html='<div class="dr-travel-math">';
@@ -1699,91 +1721,101 @@ try {
     html+='<div><span class="dr-travel-addr-lbl">To:</span> '+E(t.toAddress||'-')+'</div>';
     html+='<div>Google: <strong>'+E(t.routeMiles!=null?t.routeMiles+' mi':'?')+'</strong>'
          +' / <strong>'+E(t.routeMinutes!=null?t.routeMinutes+' min':'-')+'</strong></div>';
-    if(t.bufferMinutes>0){
-      html+='<div>+'+E(String(t.bufferMinutes))+' min home-trip allowance</div>';
-    }
+    if(t.bufferMinutes>0){html+='<div>+'+E(String(t.bufferMinutes))+' min home-trip allowance</div>';}
     html+='<div>Total: <strong>'+E(totH>0?totH+'h ':'')+(totM+'min')+'</strong> paid</div>';
     html+='</div>';
     return html;
   }
 
-  function renderTravel(){
-    var host=document.getElementById('drTravel');if(!host)return;
-    var projects=state.projects||[];
-    var pid=(document.getElementById('drProject')||{}).value||'';
-    if(!state.travel.length){host.innerHTML='';return;}
-    host.innerHTML=state.travel.map(function(t,i){
-      t._idx=i;
-      // Build job option list (number + name label)
-      function jobOpts(selectedId,defaultId,placeholder){
-        var opts='<option value="">'+E(placeholder)+'</option>';
-        projects.forEach(function(p){
-          var val=String(p.id);
-          var effective=selectedId||defaultId;
-          var sel=(val===String(effective))?' selected':'';
-          opts+='<option value="'+E(val)+'"'+sel+'>'+E(p.label)+'</option>';
-        });
-        return opts;
+  // Migrate a saved travel array (from stored record or draft) onto crew members.
+  function applyTravelToCrewFromArray(travelArr){
+    if(!Array.isArray(travelArr)||!travelArr.length)return;
+    var byName={};
+    travelArr.forEach(function(t){
+      if(!t||!t.employeeName)return;
+      if(byName[t.employeeName])return; // first entry wins
+      var ft=String(t.fromType||'').toLowerCase();
+      var fj=String(t.fromJob||t.fromProjectId||'');
+      var tt=String(t.toType||'').toLowerCase();
+      var tj=String(t.toJob||'');
+      if((!ft||!tt)&&t.type){
+        if(t.type==='home_to_job'){ft='home';tt='job';}
+        else if(t.type==='job_to_home'){ft='job';tt='home';}
+        else if(t.type==='job_to_job'){ft='job';tt='job';}
       }
-      // Job pickers based on trip type
-      var pickersHtml='';
-      if(t.type==='home_to_job'){
-        // "To job" picker — default = current report project
-        pickersHtml='<div style="margin:4px 0"><label style="font-size:11px;text-transform:uppercase;color:var(--text-3)">To job</label>'
-          +'<select data-i="'+i+'" data-f="toJob" style="width:100%;margin-top:2px">'+jobOpts(t.toJob,pid,'To job (defaults to this report\'s job)')+'</select></div>';
-      } else if(t.type==='job_to_home'){
-        // "From job" picker — default = current report project
-        pickersHtml='<div style="margin:4px 0"><label style="font-size:11px;text-transform:uppercase;color:var(--text-3)">From job</label>'
-          +'<select data-i="'+i+'" data-f="fromJob" style="width:100%;margin-top:2px">'+jobOpts(t.fromJob,pid,'From job (defaults to this report\'s job)')+'</select></div>';
-      } else if(t.type==='job_to_job'){
-        // Both pickers required
-        pickersHtml='<div style="margin:4px 0"><label style="font-size:11px;text-transform:uppercase;color:var(--text-3)">From job</label>'
-          +'<select data-i="'+i+'" data-f="fromJob" style="width:100%;margin-top:2px">'+jobOpts(t.fromJob,'','Select origin project')+'</select></div>'
-          +'<div style="margin:4px 0"><label style="font-size:11px;text-transform:uppercase;color:var(--text-3)">To job</label>'
-          +'<select data-i="'+i+'" data-f="toJob" style="width:100%;margin-top:2px">'+jobOpts(t.toJob,'','Select destination project')+'</select></div>';
-      }
-      var crewOpts='<option value="">Crew member</option>';
-      (state.lists.personnel||[]).forEach(function(n){var sel=(n===t.employeeName)?' selected':'';crewOpts+='<option value="'+E(n)+'"'+sel+'>'+E(n)+'</option>';});
-      var typeOpts='<option value="">Travel type</option>';
-      TRAVEL_TYPES.forEach(function(tt){var sel=(tt.value===t.type)?' selected':'';typeOpts+='<option value="'+E(tt.value)+'"'+sel+'>'+E(tt.label)+'</option>';});
-      return '<div class="dr-travel-row">'
-        +'<div class="dr-row">'
-        +'<select data-i="'+i+'" data-f="employeeName" style="flex:2 1 160px">'+crewOpts+'</select>'
-        +'<select data-i="'+i+'" data-f="type" style="flex:2 1 150px">'+typeOpts+'</select>'
-        +'<button type="button" class="dr-rm" data-tvrm="'+i+'" aria-label="Remove travel entry">Remove</button>'
-        +'</div>'
-        +pickersHtml
-        +'<div class="dr-travel-computed" data-tvc="'+i+'">'+renderTravelComputed(t)+'</div>'
-        +'<div style="margin-top:4px"><label style="font-size:11px;text-transform:uppercase;color:var(--text-3)">Note <span class="dr-flag">(optional)</span></label>'
-        +'<input type="text" data-i="'+i+'" data-f="note" placeholder="Enter note if route looks wrong" maxlength="300" value="'+E(t.note||'')+'"></div>'
-        +'</div>';
-    }).join('');
-    host.querySelectorAll('select[data-i],input[data-i]').forEach(function(el){
-      el.addEventListener('change',function(){
-        var i=+this.getAttribute('data-i'),f=this.getAttribute('data-f');
-        if(!state.travel[i])return;
-        state.travel[i][f]=this.value;
-        // Re-fetch when any travel field changes (triggers route computation).
-        if(f==='employeeName'||f==='type'||f==='fromJob'||f==='toJob'){
-          // When type changes, re-render first so pickers update, then fetch
-          if(f==='type'){renderTravel();}
-          fetchDriveTime(i);
+      if(!ft||!tt)return; // unrecognized — skip
+      byName[t.employeeName]={
+        fromType:ft,fromJob:fj,toType:tt,toJob:tj,
+        routeMiles:t.routeMiles!=null?t.routeMiles:null,
+        routeMinutes:t.routeMinutes!=null?t.routeMinutes:null,
+        bufferMinutes:t.bufferMinutes!=null?t.bufferMinutes:null,
+        totalMinutes:t.totalMinutes!=null?t.totalMinutes:null,
+        fromAddress:null,toAddress:null,
+        manual:!!t.manual,note:t.note||'',manualMinutes:'',
+        _loading:false,_fallbackReason:'',_missingProject:null,_error:null
+      };
+    });
+    state.crew.forEach(function(m){
+      var saved=byName[m.name];
+      if(saved){m.travelEnabled=true;m.travel=saved;}
+    });
+  }
+
+  // Fetch a drive-time estimate for crew member i. Updates state.crew[i].travel
+  // in place and re-renders crew.
+  function fetchDriveTimeForCrew(i){
+    var m=state.crew[i];
+    if(!m||!m.travelEnabled||!m.travel)return;
+    var t=m.travel;
+    var fromType=t.fromType,fromJob=t.fromJob;
+    var toType=t.toType,toJob=t.toJob;
+    if(!fromType||!toType){renderCrew();return;}
+    // Validation
+    if(fromType==='home'&&toType==='home'){
+      t._error='Same start and end location (Home) - no calculation.';
+      t.routeMiles=null;t.routeMinutes=null;
+      renderCrew();return;
+    }
+    if(fromType==='job'&&toType==='job'&&fromJob&&toJob&&fromJob===toJob){
+      t._error='Same start and end job - no calculation.';
+      t.routeMiles=null;t.routeMinutes=null;
+      renderCrew();return;
+    }
+    if(fromType==='job'&&!fromJob){renderCrew();return;}
+    if(toType==='job'&&!toJob){renderCrew();return;}
+    t._loading=true;t._error=null;
+    t.routeMiles=null;t.routeMinutes=null;t.bufferMinutes=null;t.totalMinutes=null;
+    t.fromAddress=null;t.toAddress=null;t.manual=false;
+    renderCrew();
+    var body={fromType:fromType,fromJob:fromJob||'',toType:toType,toJob:toJob||'',employeeName:m.name||''};
+    fetch('/api/drive-time',{method:'POST',credentials:'same-origin',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify(body)})
+      .then(function(r){return r.json();})
+      .then(function(d){
+        var crew=state.crew[i];if(!crew||!crew.travel)return;
+        crew.travel._loading=false;
+        if(d&&d.ok){
+          crew.travel.routeMiles=d.routeMiles;
+          crew.travel.routeMinutes=d.routeMinutes;
+          crew.travel.bufferMinutes=d.bufferMinutes;
+          crew.travel.totalMinutes=d.totalMinutes;
+          crew.travel.fromAddress=d.fromAddress||null;
+          crew.travel.toAddress=d.toAddress||null;
+          crew.travel.manual=false;
+        }else{
+          crew.travel.manual=true;
+          crew.travel._fallbackReason=(d&&d.reason)||'estimate_unavailable';
+          crew.travel._missingProject=(d&&d.missingProject)||null;
         }
-        scheduleOfflineSave();
+        renderCrew();
+      })
+      .catch(function(){
+        var crew=state.crew[i];if(!crew||!crew.travel)return;
+        crew.travel._loading=false;
+        crew.travel.manual=true;
+        crew.travel._fallbackReason='network_error';
+        renderCrew();
       });
-      el.addEventListener('input',function(){
-        var i=+this.getAttribute('data-i'),f=this.getAttribute('data-f');
-        if(!state.travel[i])return;
-        state.travel[i][f]=this.value;
-        scheduleOfflineSave();
-      });
-    });
-    host.querySelectorAll('button[data-tvrm]').forEach(function(b){
-      b.addEventListener('click',function(){
-        var i=+this.getAttribute('data-tvrm');
-        state.travel.splice(i,1);renderTravel();scheduleOfflineSave();
-      });
-    });
   }
 
   function collectBody(){
@@ -1808,17 +1840,22 @@ try {
       siteObservations:document.getElementById('drObservations').value,
       safety:document.getElementById('drSafety').value,
       attachments:(state.attachments.photos||[]).concat(state.attachments.handlogs||[]).concat(state.attachments.guhma||[]).concat(state.attachments.predrill||[]).concat(state.attachments.obs_photos||[]),
-      // BETA: include travel entries for admin/partner sessions (server strips for field_ops).
-      travel:(state.travel||[]).filter(function(t){return(t.employeeName||'').trim()&&(t.type||'').trim();}).map(function(t){
-        return{employeeName:t.employeeName,type:t.type,
-          fromJob:t.fromJob||'',toJob:t.toJob||'',
-          fromProjectId:t.fromJob||t.fromProjectId||'',  // backward compat alias
+      // BETA: travel entries embedded in crew members (r5 shape: fromType/toType).
+      // Only include for admin/partner sessions; server strips field_ops anyway.
+      travel:(state.priv?state.crew.filter(function(m){
+        return m.travelEnabled&&(m.name||'').trim()&&m.travel&&(m.travel.fromType||m.travel.toType);
+      }).map(function(m){
+        var t=m.travel;
+        return{employeeName:m.name,
+          fromType:t.fromType||'',fromJob:t.fromJob||'',
+          toType:t.toType||'',toJob:t.toJob||'',
+          fromProjectId:t.fromJob||'',   // backward compat alias
           routeMiles:t.routeMiles!=null?t.routeMiles:null,
           routeMinutes:t.routeMinutes!=null?t.routeMinutes:null,
           bufferMinutes:t.bufferMinutes!=null?t.bufferMinutes:null,
           totalMinutes:t.totalMinutes!=null?t.totalMinutes:(t.manualMinutes?+t.manualMinutes:null),
           manual:!!t.manual,note:t.note||''};
-      }),
+      }):[]),
     };
   }
 
@@ -1881,9 +1918,10 @@ try {
     var hid=document.getElementById('drProjectId');if(hid)hid.value=pid;
     // Preserve whatever number of crew rows the record has (>3 possible in R9).
     // Minimum 1 row so the form never shows a blank crew section.
-    var crew=(Array.isArray(r.crew)?r.crew:[]).map(function(m){return{name:m.name||'',start:m.start||'',end:m.end||'',hours:(m.hours!=null?m.hours:''),costCode:m.costCode||'',perDiem:!!m.perDiem,auto:false};});
-    while(crew.length<1) crew.push({name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false});
+    var crew=(Array.isArray(r.crew)?r.crew:[]).map(function(m){return{name:m.name||'',start:m.start||'',end:m.end||'',hours:(m.hours!=null?m.hours:''),costCode:m.costCode||'',perDiem:!!m.perDiem,auto:false,travelEnabled:false,travel:null};});
+    while(crew.length<1) crew.push({name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false,travelEnabled:false,travel:null});
     state.crew=crew;
+    applyTravelToCrewFromArray(r.travel);
     var owned=(Array.isArray(r.equipmentOwned)?r.equipmentOwned:[]).map(function(e){return{machine:e.machine||'',hours:(e.hours!=null?e.hours:'')};});
     while(owned.length<1)owned.push({machine:'',hours:''});state.owned=owned;
     var rental=(Array.isArray(r.equipmentRental)?r.equipmentRental:[]).map(function(e){return{category:e.category||'',hours:(e.hours!=null?e.hours:'')};});
@@ -1897,19 +1935,8 @@ try {
       att[bk].push({name:a.name||'',itemId:a.itemId||'',webUrl:a.webUrl||'',bucket:bk});
     });
     state.attachments=att;
-    // Travel (beta) — restore from saved record if present.
-    state.travel=(Array.isArray(r.travel)?r.travel:[]).map(function(t){return{
-      employeeName:t.employeeName||'',type:t.type||'',
-      fromJob:t.fromJob||t.fromProjectId||'',  // r4: backward compat
-      toJob:t.toJob||'',
-      routeMiles:t.routeMiles!=null?t.routeMiles:null,
-      routeMinutes:t.routeMinutes!=null?t.routeMinutes:null,
-      bufferMinutes:t.bufferMinutes!=null?t.bufferMinutes:null,
-      totalMinutes:t.totalMinutes!=null?t.totalMinutes:null,
-      fromAddress:null,toAddress:null,
-      manual:!!t.manual,note:t.note||'',manualMinutes:''
-    };});
-    renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();renderTravel();
+    // Travel applied to crew members via applyTravelToCrewFromArray (called above after state.crew is set).
+    renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();
     renderUpList('photos',[]);renderUpList('handlogs',[]);renderUpList('guhma',[]);renderUpList('predrill',[]);renderUpList('obs_photos',[]);
     upMsg('photos','',null);upMsg('handlogs','',null);upMsg('guhma','',null);upMsg('predrill','',null);upMsg('obs_photos','',null);
     updateUploadEnabled();updateEditBanner();updateCopyPrevBtn();
@@ -1984,7 +2011,7 @@ try {
     state.attachments={handlogs:[],guhma:[],photos:[],predrill:[]};
     state.travel=[];
     buildMaintenanceRows();
-    renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();renderTravel();
+    renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();
     renderUpList('photos',[]);renderUpList('handlogs',[]);renderUpList('guhma',[]);renderUpList('predrill',[]);
     upMsg('photos','',null);upMsg('handlogs','',null);upMsg('guhma','',null);upMsg('predrill','',null);
     updateUploadEnabled();

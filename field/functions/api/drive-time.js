@@ -15,14 +15,22 @@
 // RBAC: field_ops area in auth.js (all authenticated roles pass the middleware).
 //       The beta gate restricts to admin/partner only by default.
 //
-// REQUEST BODY:
+// REQUEST BODY (new interface — preferred):
 //   {
-//     travelType: 'home_to_job' | 'job_to_home' | 'job_to_job',
-//     employeeName: string,      // used to look up home address in KV
-//     toJob:        string,      // destination project number  (preferred)
-//     fromJob:      string,      // origin project number (job_to_home + job_to_job, preferred)
-//     toProjectId:  string,      // alias for toJob (backward compat)
-//     fromProjectId: string,     // alias for fromJob (backward compat)
+//     fromType:     'home' | 'job',  // starting point type
+//     fromJob:      string,          // project number when fromType='job'
+//     toType:       'home' | 'job',  // ending point type
+//     toJob:        string,          // project number when toType='job'
+//     employeeName: string,          // used to look up home address in KV
+//   }
+// REQUEST BODY (legacy interface — still accepted):
+//   {
+//     travelType:   'home_to_job' | 'job_to_home' | 'job_to_job',
+//     employeeName: string,
+//     toJob:        string,      // job for home_to_job and (old) job_to_home
+//     fromJob:      string,      // origin project (job_to_home new + job_to_job)
+//     toProjectId:  string,      // alias for toJob
+//     fromProjectId: string,     // alias for fromJob
 //   }
 //
 // RESPONSE (success):
@@ -168,17 +176,35 @@ export async function onRequestPost(context) {
     return json({ status: 'error', message: 'Invalid JSON.' }, 400);
   }
 
-  const travelType    = s(body && body.travelType, 50);
-  const employeeName  = s(body && body.employeeName, 300);
-  // Accept new field names (toJob/fromJob) with backward-compat aliases.
+  const employeeName   = s(body && body.employeeName, 300);
+  // Accept new interface (fromType/toType) or legacy (travelType).
+  const rawFromType    = s(body && body.fromType, 20).toLowerCase();
+  const rawToType      = s(body && body.toType,   20).toLowerCase();
+  let   travelType     = s(body && body.travelType, 50);
+  // Derive travelType from fromType/toType when not provided directly.
+  let usingNewInterface = false;
+  if (!VALID_TYPES[travelType] && rawFromType && rawToType) {
+    if (rawFromType === 'home' && rawToType === 'job')  { travelType = 'home_to_job'; usingNewInterface = true; }
+    else if (rawFromType === 'job' && rawToType === 'home') { travelType = 'job_to_home'; usingNewInterface = true; }
+    else if (rawFromType === 'job' && rawToType === 'job')  { travelType = 'job_to_job';  usingNewInterface = true; }
+  }
+  // Accept toJob/fromJob with backward-compat aliases.
   const toProjectId   = s((body && body.toJob) || (body && body.toProjectId), 50);
   const fromProjectId = s((body && body.fromJob) || (body && body.fromProjectId), 50);
 
   if (!VALID_TYPES[travelType]) {
     return json({ status: 'error', message: 'travelType must be home_to_job, job_to_home, or job_to_job.' }, 400);
   }
-  if (!toProjectId) {
-    return json({ status: 'error', message: 'toJob is required.' }, 400);
+  // Validate required project fields per travel type.
+  if (travelType === 'job_to_job') {
+    if (!fromProjectId) return json({ status: 'error', message: 'fromJob is required for job_to_job.' }, 400);
+    if (!toProjectId)   return json({ status: 'error', message: 'toJob is required for job_to_job.' }, 400);
+  } else if (travelType === 'home_to_job') {
+    if (!toProjectId) return json({ status: 'error', message: 'toJob is required for home_to_job.' }, 400);
+  } else {
+    // job_to_home: new interface uses fromJob; old interface uses toJob (convention).
+    const jobPid = usingNewInterface ? fromProjectId : toProjectId;
+    if (!jobPid) return json({ status: 'error', message: 'fromJob is required for job_to_home.' }, 400);
   }
 
   const apiKey = (env && env.GOOGLE_MAPS_API_KEY) || null;
@@ -208,7 +234,11 @@ export async function onRequestPost(context) {
     toAddress   = destination;
   } else {
     // home_to_job or job_to_home: one end is the employee's home address.
-    const jobAddr  = await projectAddress(toProjectId, kv);
+    // For home_to_job: job is destination = toProjectId.
+    // For job_to_home with new interface: job is origin = fromProjectId.
+    // For job_to_home with old interface: job is in toProjectId (old convention).
+    const jobProjectId = (travelType === 'job_to_home' && usingNewInterface) ? fromProjectId : toProjectId;
+    const jobAddr  = await projectAddress(jobProjectId, kv);
     const homeAddr = await homeAddress(employeeName, kv);
 
     if (!homeAddr) {
@@ -216,7 +246,7 @@ export async function onRequestPost(context) {
     }
     if (!jobAddr) {
       return json({ ok: false, fallback: true, reason: 'no_job_address',
-        missingProject: toProjectId });
+        missingProject: jobProjectId });
     }
 
     if (travelType === 'home_to_job') {

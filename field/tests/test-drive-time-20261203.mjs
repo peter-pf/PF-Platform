@@ -364,9 +364,9 @@ test('missing project address returns fallback, not crash', async () => {
 console.log('\n--- cleanTravel ---');
 
 test('strips unknown travel types', () => {
+  // r5: rows with no recognizable type (old or new interface) are excluded entirely.
   const result = cleanTravel([{ employeeName: 'John', type: 'invalid_type', fromProjectId: '' }]);
-  assert.equal(result.length, 1);
-  assert.equal(result[0].type, '', 'Unknown type should be cleared to empty string');
+  assert.equal(result.length, 0, 'Row with unrecognized type should be excluded entirely');
 });
 
 test('limits to 60 rows', () => {
