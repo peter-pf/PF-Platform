@@ -2,19 +2,31 @@
   "_comment": "Per-project approved-submittal design baselines for auto %-complete (DESIGN.md decision #1, APPROVED by Brad/Jonathan 2026-06-17). Editable by hand. Denominator = approved Garbin design totals. design_lf drives the headline completion %. Update design_columns/design_lf whenever a new Garbin revision is approved, and keep baseline_status 'confirmed' once verified. NEVER fabricate totals — leave baseline_status 'pending' if unconfirmed.",
   "_fields": {
     "sp_folder": "exact folder name under SharePoint '04 - Project Management/02 - Projects'",
-    "design_columns": "approved total pier/column count (latest approved Garbin revision)",
-    "design_lf": "approved total linear feet (sum of per-column design depth)",
-    "baseline_status": "'confirmed' = totals verified against approved design; 'pending' = not yet confirmed, do not trust % (installed numbers still shown)",
-    "source_note": "where the totals came from / how derived (audit trail)"
+    "design_columns": "approved total pier/column count (latest approved Garbin revision; AP only for mixed-scope jobs)",
+    "design_lf": "approved total linear feet (sum of per-column design depth; AP only for mixed-scope jobs)",
+    "baseline_status": "'confirmed' = totals verified against approved/GC-stamped design; 'stamped-not-approved' = Garbin seal applied but no GC-approved set found (use as working baseline until GC approves); 'provisional' = internally derived estimate; 'pending' = not yet confirmed, do not trust % (installed numbers still shown)",
+    "source_note": "where the totals came from / how derived (audit trail)",
+    "ri_design_elements": "[METADATA ONLY — ignored by build-progress.py which has no RI field support] approved RI element count",
+    "ri_design_lf_install": "[METADATA ONLY — ignored by build-progress.py] approved RI installation LF"
   },
   "projects": {
+    "25-026": {
+      "name": "The Granary",
+      "sp_folder": "25-026 - The Granary - FlCo",
+      "design_columns": 1349,
+      "design_lf": 12850,
+      "baseline_status": "confirmed",
+      "source_note": "25-281 The Granary AP Shop Drawings Rev2 ESealed.pdf, sheet GI-408, table: TOTAL LINEAR FOOTAGE= 12850 FT; last pier number 1349. Rev 2 ESealed 2026-09-03. 30-in nominal AP; footing piers (WF30 ~9 ft) + slab piers (TS30). AP-only scope. Loaded from design-quantities-proposal.json 2026-12-03."
+    },
     "26-007": {
       "name": "Madison Lifestyle Garage",
       "sp_folder": "26-007 - Madison Lifestyle Garage - Wilhelm",
-      "design_columns": 654,
-      "design_lf": 8905,
-      "baseline_status": "provisional",
-      "source_note": "PROVISIONAL denominator (reproduces Jonathan's ~80% check; NOT yet audit-grade). Shipped parser computes installed = 541 unique production cols / 6973.3 LF. Denominator derived 2026-06-17 by reconciling installed Mob1 GUHMA logs with the approved Mob 2 design table (26-0507 Madison Lifestyle Mob 2 Columns.pdf: 124 design cols / 2064 LF, 114 not-yet-installed): total scope ~= 540 installed + 114 remaining = 654 cols; design LF = 7009.7 installed-actual + 1895 remaining-design = 8905. Note the ~1-col / ~36-LF gap between the manual derivation (540 / 7009.7) and the parser (541 / 6973.3) — a borderline label included by the parser; immaterial to the headline (78.3% LF / 82.7% cols vs derivation's 78.7% / 82.6%). Bid prelim (AP Preliminary Design Madison Lifestyle.xlsx) showed 733 cols/11730 LF at REV-0 before value-engineering removals (e.g. piers 622, 637 removed per submittal markup) and assumed full design depth; that prelim is NOT the approved baseline. NOTE FOR JONATHAN: confirm a single approved Garbin per-column design-depth table exists for Mob1 so design_lf can be set purely from design (not installed-actual) depths, then flip baseline_status to 'confirmed'. ('provisional' still displays the % on the dashboard; only 'pending' withholds it.)"
+      "design_columns": 655,
+      "design_lf": 10726,
+      "baseline_status": "confirmed",
+      "ri_design_elements": 25,
+      "ri_design_lf_install": 500,
+      "source_note": "AP: 26-168 Madison Lifestyle District PG AP-RI REV1 ESealed.pdf, sheet GI-403, table: AP TOTAL LINEAR FOOTAGE= 10726 FT (last AP 655). Rev 1 ESealed 2026-09-14. Covers both Mob1 and Mob2. RI (rigid inclusions / crane pad elements): 25 elements, 500 FT install LF (25 x 20 ft; design depth 18 ft below BOF per schedule) — stored in ri_design_elements/ri_design_lf_install fields; build-progress.py has no RI field support and ignores those fields; design_columns/design_lf above are AP-only and are what GUHMA .guh logs track. SUPERSEDES provisional baseline (654 AP cols / 8905 LF) derived 2026-06-17; delta +1 col / +1821 LF (+20.4%). Loaded from design-quantities-proposal.json 2026-12-03."
     },
     "26-009": {
       "name": "International School of IN - New International Plaza",
@@ -23,6 +35,38 @@
       "design_lf": 840,
       "baseline_status": "confirmed",
       "source_note": "Garbin set '26-0616 ... QAQC.pdf' rev 2 (06/16/2026), GI-300 callout 'TOTAL PIER COUNT = 56 / TOTAL LF = 840' (AP piers 1-56 @15ft; Unit C Tower HP-1..16 are HELICAL PILES, separate scope, excluded). Closed out 2026-06-16: 56 unique cols installed, 843.9 LF (+0.5%). Source: qaqc-guhma-method memory + portal_uploads/intl-school-qaqc."
+    },
+    "26-020": {
+      "name": "EVPL Red Bank Road Library (Evansville)",
+      "sp_folder": "26-020 - Evansville Library - Arc Const",
+      "design_columns": 260,
+      "design_lf": 2982,
+      "baseline_status": "stamped-not-approved",
+      "source_note": "26-266 Evansville Vanderburgh Library AP Design Rev 1 ESealed.pdf, sheet GI-401, table: TOTAL LINEAR FOOTAGE= 2982 FT; last pier 260. Rev 1 ESealed 2026-12-01. No GC-approved set found in SP Approved Shop Dwgs (0 files). Using latest Stamped Drawings as working baseline until GC approves. Rev 1 adds slab piers ('SLAB PIERS ADDED'). Garbin Indiana PE12000220. AP-only scope. Job not yet started (work_pct_complete=0). Loaded from design-quantities-proposal.json 2026-12-03."
+    },
+    "26-024": {
+      "name": "Leslie County ATC",
+      "sp_folder": "26-024 - Leslie County ATC - F&M",
+      "design_columns": 65,
+      "design_lf": 1435,
+      "baseline_status": "stamped-not-approved",
+      "source_note": "26-314 Leslie County ATC AP Design ESealed.pdf, sheet GI-300 (AP Layout Plan), callout box: TOTAL PIER COUNT = 65 / TOTAL LF = 1435. Rev 0 ESealed 2026-11-20. No GC-approved set found in SP Approved Shop Dwgs (0 files). Using latest Stamped Drawings as working baseline. Circular site plan (tank renovation); design depth 25 ft footing / 15 ft slab. Garbin Kentucky PE37279. Single-sheet pier schedule GI-400 confirms same totals. AP-only scope. Subcontract fully executed (Subcontract FE). Loaded from design-quantities-proposal.json 2026-12-03."
+    },
+    "26-026": {
+      "name": "POET Bioprocessing North Manchester",
+      "sp_folder": "26-026 - POET N Manchester - POET",
+      "design_columns": 64,
+      "design_lf": 1600,
+      "baseline_status": "stamped-not-approved",
+      "source_note": "26-308 POET North Water Tank AP Design FOR REVIEW.pdf, sheet GI-200 (AP Layout Plan), callout box: TOTAL PIER COUNT = 64 / TOTAL LF = 1600. Rev 0 dated 2026-11-08. Drawing explicitly stamped 'FOR REVIEW ONLY' on title block; no GC-approved set found (0 files in Approved Shop Dwgs). Ring foundation piers (APs 1-25, RING FON, 25 ft install / 22 ft design depth) + tank slab piers (APs 26-64, TANK SLAB, 25 ft). AP-only scope. LOI status (not yet under subcontract). Loaded from design-quantities-proposal.json 2026-12-03."
+    },
+    "26-028": {
+      "name": "The Hangar",
+      "sp_folder": "26-028 - The Hangar - Elford",
+      "design_columns": 411,
+      "design_lf": 6165,
+      "baseline_status": "confirmed",
+      "source_note": "The Hangar - Agg Piers - Shop Drawings & Calculations R1 - Reviewed.pdf, sheet GI-402, table: TOTAL LINEAR FOOTAGE= 6165 FT; last pier 411. Rev 1 ESealed 2026-11-27 (Garbin Ohio PE E-45473). GC 'Reviewed' stamp on cover of GC-returned submittal. Uniform design: all piers 15 ft install / 15 ft design depth. IT24/IS36 footing types. AP-only scope. LOI status; field start projected 2026-12-08. Initial baseline (no prior entry). Loaded from design-quantities-proposal.json 2026-12-03."
     },
     "26-002": {
       "name": "POET Projects",
