@@ -498,6 +498,10 @@ const PAGE_AREAS = {
   '/alpha-review.html':      'financials_global',// GLOBAL: internal company financial/ops review — BD blocked
   '/coo-checklist.html':     'financials_global',// GLOBAL: COO/company oversight — BD blocked
   '/peter-cheatsheet.html':  'financials_global',// GLOBAL: internal company cheatsheet — BD blocked
+  // Drive-time admin: home address and project override management. OWNER-ONLY
+  // (admin + partner only). Home addresses are PRIVATE. Same area as other owner
+  // tools so BD and field_ops are blocked from even loading the page.
+  '/drive-time-admin.html':  'financials_global',
   '/sop-additions.html':            'preconstruction', // BD: precon SOPs — BD ok
   '/sop-additions-standalone.html': 'preconstruction', // BD: precon SOPs — BD ok
   '/manual.html':            'general',          // platform how-to (non-sensitive)
@@ -704,6 +708,11 @@ export function areaForPath(pathname) {
     // would fall to default-deny (admin-only), blocking partner/field_ops callers
     // from even reaching the owner check and getting a meaningful response.
     if (pathname.startsWith('/api/mailing-lists')) return 'field_ops';
+    // Drive-time address management (beta). OWNER-ONLY: home addresses are PRIVATE.
+    // 'financials_global' = admin + partner only; field_ops and business_dev are
+    // BLOCKED at the middleware before the handler is reached.
+    // This entry MUST come before the broader '/api/drive-time' prefix check below.
+    if (pathname.startsWith('/api/drive-time/addresses')) return 'financials_global';
     // Drive-time route estimate (beta). field_ops area = admin/partner/business_dev/
     // field_ops so the middleware passes the request through. The beta gate inside
     // /api/drive-time further restricts field_ops at runtime (KV flag drive_time_beta_v1

@@ -41,15 +41,17 @@
 //   }
 //
 // KV KEYS CONSUMED:
-//   drive_time_beta_v1          — beta gate flag ('admin_partner' | 'all' | absent)
-//   employee_home_addr:{uid}    — home address per employee uid (set by admin screen)
-//   employee_home_addr:name:{employeeName}  — fallback: by name when uid unknown
-//   project_addresses_v1        — JSON {projectId: {address, updatedBy, updatedAt}}
-//                                 admin overrides for project addresses
+//   drive_time_beta_v1               — beta gate flag ('admin_partner' | 'all' | absent)
+//   employee_home_addr:name:{name}   — private home address (set via field/drive-time-admin.html)
+//   project_addresses_v1             — JSON {projectId: {address, ...}} admin overrides
+//                                      for the 2 projects missing from bundled data, and
+//                                      corrections to incorrect bundled addresses
+// NEVER return home addresses or the contents of project_addresses_v1 to the caller.
+// This endpoint returns only computed miles + minutes.
 
-import { requireArea } from '../lib/auth.js';
-import { fetchRoute }  from '../lib/drive-time-router.js';
-import { FO_PROJECTS } from '../lib/fo-projects-data.js';
+import { requireArea }          from '../lib/auth.js';
+import { fetchRoute }            from '../lib/drive-time-router.js';
+import { bundledProjectAddress } from '../lib/fo-project-addresses.js';
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json',
@@ -104,13 +106,10 @@ async function projectAddress(projectId, kv) {
     }
   }
 
-  // 2) Bundled fo-projects-data.js (35 of 37 have addresses per spec)
-  const p = FO_PROJECTS.find(
-    (x) => String(x.number || '').trim().toLowerCase() === String(projectId || '').trim().toLowerCase()
-  );
-  if (p && p.address && String(p.address).trim()) {
-    return String(p.address).trim();
-  }
+  // 2) Bundled fo-project-addresses.js (35 of 37 real projects, sourced from
+  //    platform/data/project-master.json). KV overrides cover the remaining 2.
+  const bundled = bundledProjectAddress(projectId);
+  if (bundled && bundled.trim()) return bundled.trim();
 
   return null;
 }

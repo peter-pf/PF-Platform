@@ -331,7 +331,7 @@ test('missing project address returns fallback, not crash', async () => {
     kvStore: {
       'drive_time_beta_v1':          'all',
       'employee_home_addr:name:Tim': homeAddr,
-      // project_addresses_v1 absent; NO-ADDR-PROJECT not in fo-projects-data.js
+      // project_addresses_v1 absent; NO-ADDR-PROJECT not in fo-project-addresses.js bundled data
     },
   });
   const resp = await onRequestPost(ctx);

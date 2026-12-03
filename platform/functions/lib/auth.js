@@ -687,12 +687,7 @@ export function areaForPath(pathname) {
     // ?pending=1, POST mark-sent) are enforced IN the handler via
     // requireArea('bd_send_bridge'); template/queue actions via business_dev.
     if (pathname.startsWith('/api/bd-send'))        return 'business_dev';
-    if (pathname.startsWith('/api/users'))             return 'user_admin';
-    // Drive-time beta admin endpoints: employee and project address management.
-    // These are ADMIN-ONLY: home addresses are private, never served to partner
-    // or field_ops. 'user_admin' area maps to ['admin'] only.
-    if (pathname.startsWith('/api/employee-addresses')) return 'user_admin';
-    if (pathname.startsWith('/api/project-addresses'))  return 'user_admin';
+    if (pathname.startsWith('/api/users'))         return 'user_admin';
     // /api/data proxies the live SharePoint data set (bid log + project master).
     // BD sees the full bid log (Brad 2026-06-23) -> classify as financials
     // (project/BD tier). field_ops still BLOCKED (not in the financials area).

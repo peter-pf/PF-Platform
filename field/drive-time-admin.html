@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Drive-Time Admin — PF Field Portal</title>
+<link rel="stylesheet" href="/css/portal-shared.css">
+<style>
+  .dta-section { margin-bottom: 2rem; }
+  .dta-section h2 { font-size: 1rem; font-weight: 600; margin-bottom: 0.75rem; padding-bottom: 0.25rem; border-bottom: 1px solid var(--color-border, #e5e7eb); }
+  .dta-table { width: 100%; border-collapse: collapse; font-size: 0.875rem; }
+  .dta-table th { text-align: left; padding: 0.4rem 0.5rem; background: var(--color-bg-alt, #f9fafb); font-weight: 600; border-bottom: 1px solid var(--color-border, #e5e7eb); }
+  .dta-table td { padding: 0.35rem 0.5rem; border-bottom: 1px solid var(--color-border, #e5e7eb); vertical-align: middle; }
+  .dta-table tr:last-child td { border-bottom: none; }
+  .dta-table input[type="text"] { width: 100%; box-sizing: border-box; padding: 0.25rem 0.4rem; border: 1px solid var(--color-border, #d1d5db); border-radius: 3px; font-size: 0.875rem; }
+  .dta-table input[type="checkbox"] { width: 16px; height: 16px; cursor: pointer; }
+  .dta-save-btn { padding: 0.25rem 0.65rem; font-size: 0.8125rem; border: 1px solid var(--color-border, #d1d5db); border-radius: 3px; background: var(--color-bg, #fff); cursor: pointer; }
+  .dta-save-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+  .dta-status { font-size: 0.75rem; margin-left: 0.5rem; }
+  .dta-status.ok  { color: #15803d; }
+  .dta-status.err { color: #b91c1c; }
+  .dta-note { font-size: 0.75rem; color: var(--color-muted, #6b7280); margin-bottom: 0.5rem; }
+  .dta-missing { color: #b91c1c; font-size: 0.75rem; }
+  .dta-proj-override { font-style: italic; color: #9333ea; font-size: 0.75rem; }
+  #dta-load-err { color: #b91c1c; padding: 1rem 0; }
+  #dta-restricted { color: #b91c1c; padding: 1rem 0; }
+  .dta-loading { color: var(--color-muted, #6b7280); font-size: 0.875rem; padding: 1rem 0; }
+</style>
+</head>
+<body>
+<div id="app">
+  <div class="page-header">
+    <h1>Drive-Time Admin <span style="font-size:0.75rem;font-weight:400;color:var(--color-muted,#6b7280)">(Beta)</span></h1>
+  </div>
+  <div class="page-body">
+    <div id="dta-loading" class="dta-loading">Loading...</div>
+    <div id="dta-restricted" style="display:none">This page is for owners (admin/partner) only.</div>
+    <div id="dta-load-err" style="display:none"></div>
+    <div id="dta-content" style="display:none">
+
+      <div class="dta-section">
+        <h2>Employee Home Addresses</h2>
+        <p class="dta-note">
+          Home addresses are PRIVATE — visible only on this page, never returned
+          to field crew sessions. Hourly flag controls OT calculation: uncheck for
+          salaried employees (they are excluded from drive-time OT reports).
+        </p>
+        <table class="dta-table" id="emp-table">
+          <thead>
+            <tr>
+              <th>Employee</th>
+              <th>Home Address</th>
+              <th style="width:70px;text-align:center">Hourly</th>
+              <th style="width:80px"></th>
+            </tr>
+          </thead>
+          <tbody id="emp-tbody"></tbody>
+        </table>
+      </div>
+
+      <div class="dta-section">
+        <h2>Project Address Overrides</h2>
+        <p class="dta-note">
+          <strong id="dta-bundled-count"></strong> projects resolve from built-in address data
+          (sourced from project-master.json). The two without built-in addresses
+          (26-026 POET, 26-029 Anderson Twp) need an override here. You can also
+          override a bundled address if the jobsite location differs.
+          Leave blank to remove an override and fall back to the bundled address.
+        </p>
+        <table class="dta-table" id="proj-table">
+          <thead>
+            <tr>
+              <th>Project</th>
+              <th>Bundled Address</th>
+              <th>Override Address</th>
+              <th style="width:80px"></th>
+            </tr>
+          </thead>
+          <tbody id="proj-tbody"></tbody>
+        </table>
+      </div>
+
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  'use strict';
+
+  // esc — same XSS escape used throughout the portal
+  const esc = window.esc || function (v) {
+    if (v == null) return '';
+    return String(v)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  };
+
+  let _employees     = [];
+  let _projOverrides = {};
+  let _bundledCount  = 0;
+
+  // ---- Project address lookup (bundled list, mirrored from fo-project-addresses.js) ----
+  // This is display-only: the endpoint already knows the bundled addresses.
+  // We embed them here so the admin can see what they'd be overriding.
+  const BUNDLED = {
+    '25-015': '536 S Main Street South Bend, IN 46601',
+    '25-022': '511 West Town Street, Franklinton, OH 43215',
+    '25-026': 'S 8th St & Walnut St, Noblesville, IN 46060',
+    '25-027': '1302 Indiana Ave, Indianapolis, IN 46202',
+    '26-001': 'Talbott Rd and Locust Street, Wright Patterson AFB, OH 45433',
+    '26-002': '2373 W 300 N, Shelbyville, IN 46176',
+    '26-003': '6400 Herman Ave, Cleveland, OH 44102',
+    '26-004': '28th and Charlevoix St, Grand Rapids, MI 49546',
+    '26-005': '401 Kapik Road, Hernando, MS 38632',
+    '26-006': '842 East Dickman Road, Battle Creek, MI 49014',
+    '26-007': '416 Dr Martin Luther King Jr Blvd, South Bend, IN 46601',
+    '26-008': '51 Locust St, Terre Haute, IN 47807',
+    '26-009': '4330 N Michigan Rd, Indianapolis, IN 46208',
+    '26-010': '550 Riverfront Lane, Columbus, OH 43201',
+    '26-011': '1010 E Georgia St, Indianapolis, IN 46202',
+    '26-012': '3838 E Washington St, Indianapolis, IN 46204',
+    '26-013': 'Westfield Boulevard & Park Street, Westfield, IN 46074',
+    '26-014': '125 Sears Street, Dayton, OH 45402',
+    '26-015': '250 North Union Street, Westfield, IN 46074',
+    '26-016': '4011 Filager Road, Batavia, OH 45103',
+    '26-017': 'Robinett Way, Indiana',
+    '26-018': '535 West Sixth St, Perrysburg, OH 43551',
+    '26-019': '9328 Pippin Rd, Cincinnati, OH 45231',
+    '26-020': '20 S Red Bank Rd, Evansville, IN 47712',
+    '26-021': '5231 Claybrooke Commons Dr, Indianapolis, IN 46237',
+    '26-022': '2905 S 33rd St, Oskaloosa, IA 52577',
+    '26-023': '1902 McKinnie Ave, Fort Wayne, IN 46808',
+    '26-024': '175 CR 1073, Hyden, KY 41749',
+    '26-025': '7950 Rockville Rd, Indianapolis, IN 46214',
+    '26-026': '',
+    '26-027': 'Grand Park Blvd, Westfield, IN 46074',
+    '26-028': '2500 Airport Drive, Columbus, OH 43219',
+    '26-029': '',
+    '26-030': '240 W Front St, Traverse City, MI 49684',
+    '26-031': '4330 N Michigan Rd, Indianapolis, IN 46208',
+    '26-032': '909 Pratt St, Crown Point, IN 46307',
+    '26-033': '2233 N Bank Dr, Columbus, OH 43220',
+  };
+
+  async function load() {
+    document.getElementById('dta-loading').style.display = '';
+    document.getElementById('dta-content').style.display = 'none';
+    document.getElementById('dta-load-err').style.display = 'none';
+    document.getElementById('dta-restricted').style.display = 'none';
+
+    let res;
+    try {
+      res = await fetch('/api/drive-time/addresses', { credentials: 'include' });
+    } catch (e) {
+      showErr('Network error loading address data.');
+      return;
+    }
+
+    if (res.status === 403) {
+      document.getElementById('dta-loading').style.display = 'none';
+      document.getElementById('dta-restricted').style.display = '';
+      return;
+    }
+    if (!res.ok) {
+      showErr('Failed to load address data (HTTP ' + res.status + ').');
+      return;
+    }
+
+    let data;
+    try { data = await res.json(); } catch (e) { showErr('Invalid response from server.'); return; }
+
+    _employees     = Array.isArray(data.employees) ? data.employees : [];
+    _projOverrides = (data.projectOverrides && typeof data.projectOverrides === 'object') ? data.projectOverrides : {};
+    _bundledCount  = typeof data.bundledCount === 'number' ? data.bundledCount : 0;
+
+    document.getElementById('dta-bundled-count').textContent = _bundledCount + ' of 37';
+    renderEmployees();
+    renderProjects();
+
+    document.getElementById('dta-loading').style.display = 'none';
+    document.getElementById('dta-content').style.display = '';
+  }
+
+  function showErr(msg) {
+    document.getElementById('dta-loading').style.display = 'none';
+    const el = document.getElementById('dta-load-err');
+    el.textContent = msg;
+    el.style.display = '';
+  }
+
+  // ---- Employee table ----
+  function renderEmployees() {
+    const tbody = document.getElementById('emp-tbody');
+    if (!_employees.length) {
+      tbody.innerHTML = '<tr><td colspan="4" style="color:var(--color-muted,#6b7280);font-size:0.8125rem">No users found.</td></tr>';
+      return;
+    }
+    tbody.innerHTML = _employees.map((emp, i) => {
+      const addrVal = esc(emp.address || '');
+      const hourly  = emp.hourly !== false;
+      return '<tr data-emp-idx="' + i + '">'
+        + '<td>' + esc(emp.name) + '</td>'
+        + '<td><input type="text" class="emp-addr" data-emp-idx="' + i + '" value="' + addrVal + '" placeholder="Street address, City, ST ZIP"></td>'
+        + '<td style="text-align:center"><input type="checkbox" class="emp-hourly" data-emp-idx="' + i + '"' + (hourly ? ' checked' : '') + ' title="Hourly employee (OT-eligible)"></td>'
+        + '<td><button class="dta-save-btn emp-save" data-emp-idx="' + i + '">Save</button><span class="dta-status emp-status-' + i + '"></span></td>'
+        + '</tr>';
+    }).join('');
+  }
+
+  document.addEventListener('click', function (e) {
+    if (e.target.classList.contains('emp-save')) {
+      const idx = Number(e.target.dataset.empIdx);
+      saveEmployee(idx, e.target);
+    }
+    if (e.target.classList.contains('proj-save')) {
+      const pid = e.target.dataset.projId;
+      saveProject(pid, e.target);
+    }
+  });
+
+  async function saveEmployee(idx, btn) {
+    const emp    = _employees[idx];
+    const addrEl = document.querySelector('.emp-addr[data-emp-idx="' + idx + '"]');
+    const hEl    = document.querySelector('.emp-hourly[data-emp-idx="' + idx + '"]');
+    const statEl = document.querySelector('.emp-status-' + idx);
+    if (!addrEl || !hEl || !statEl || !emp) return;
+
+    const address = addrEl.value.trim();
+    const hourly  = hEl.checked;
+
+    btn.disabled = true;
+    statEl.textContent = '';
+    statEl.className = 'dta-status';
+
+    let res;
+    try {
+      res = await fetch('/api/drive-time/addresses', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'employee', name: emp.name, address, hourly }),
+      });
+    } catch (e) {
+      setStatus(statEl, false, 'Network error');
+      btn.disabled = false;
+      return;
+    }
+
+    btn.disabled = false;
+    if (res.ok) {
+      emp.address = address;
+      emp.hourly  = hourly;
+      setStatus(statEl, true, 'Saved');
+    } else {
+      let msg = 'Error ' + res.status;
+      try { const j = await res.json(); if (j && j.message) msg = j.message; } catch (_) {}
+      setStatus(statEl, false, msg);
+    }
+  }
+
+  // ---- Project table ----
+  function renderProjects() {
+    const tbody = document.getElementById('proj-tbody');
+    const rows = [];
+
+    // Show all known project numbers (bundled + any extras in overrides)
+    const projectIds = new Set(Object.keys(BUNDLED));
+    for (const k of Object.keys(_projOverrides)) projectIds.add(k);
+    const sorted = Array.from(projectIds).sort();
+
+    for (const pid of sorted) {
+      const bundled  = BUNDLED[pid] || '';
+      const override = (_projOverrides[pid] && _projOverrides[pid].address) || '';
+      const bundledHtml = bundled
+        ? '<span>' + esc(bundled) + '</span>'
+        : '<span class="dta-missing">No built-in address — override required</span>';
+      const overrideClass = override ? ' class="dta-proj-override"' : '';
+      rows.push(
+        '<tr>'
+        + '<td style="white-space:nowrap"><strong>' + esc(pid) + '</strong></td>'
+        + '<td>' + bundledHtml + '</td>'
+        + '<td><input type="text" class="proj-addr" data-proj-id="' + esc(pid) + '" value="' + esc(override) + '" placeholder="Leave blank to use built-in"' + overrideClass + '></td>'
+        + '<td><button class="dta-save-btn proj-save" data-proj-id="' + esc(pid) + '">Save</button><span class="dta-status proj-status-' + esc(pid) + '"></span></td>'
+        + '</tr>'
+      );
+    }
+
+    tbody.innerHTML = rows.join('') || '<tr><td colspan="4" style="color:var(--color-muted,#6b7280);font-size:0.8125rem">No projects.</td></tr>';
+  }
+
+  async function saveProject(pid, btn) {
+    const addrEl = document.querySelector('.proj-addr[data-proj-id="' + pid + '"]');
+    const statEl = document.querySelector('.proj-status-' + pid);
+    if (!addrEl || !statEl) return;
+
+    const address = addrEl.value.trim();
+    btn.disabled = true;
+    statEl.textContent = '';
+    statEl.className = 'dta-status';
+
+    let res;
+    try {
+      res = await fetch('/api/drive-time/addresses', {
+        method: 'PATCH',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ type: 'project', projectId: pid, address }),
+      });
+    } catch (e) {
+      setStatus(statEl, false, 'Network error');
+      btn.disabled = false;
+      return;
+    }
+
+    btn.disabled = false;
+    if (res.ok) {
+      if (address) {
+        _projOverrides[pid] = { address };
+      } else {
+        delete _projOverrides[pid];
+      }
+      setStatus(statEl, true, address ? 'Override saved' : 'Override removed');
+    } else {
+      let msg = 'Error ' + res.status;
+      try { const j = await res.json(); if (j && j.message) msg = j.message; } catch (_) {}
+      setStatus(statEl, false, msg);
+    }
+  }
+
+  function setStatus(el, ok, msg) {
+    el.textContent = msg;
+    el.className   = 'dta-status ' + (ok ? 'ok' : 'err');
+    if (ok) setTimeout(function () { el.textContent = ''; el.className = 'dta-status'; }, 3000);
+  }
+
+  // ---- Boot ----
+  load();
+})();
+</script>
+</body>
+</html>

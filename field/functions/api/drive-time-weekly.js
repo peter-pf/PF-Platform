@@ -15,7 +15,7 @@
 //   Stored alongside home address in KV key `employee_home_addr:name:{name}`:
 //     { address, hourly: true|false, updatedBy, updatedAt }
 //   Default: hourly = true (assumed hourly if no KV entry exists).
-//   Admin sets it via GET/PATCH /api/employee-addresses on the platform side.
+//   Admin sets it via GET/PATCH /api/drive-time/addresses on the field portal (admin/partner only).
 //
 // REQUEST BODY:
 //   {
