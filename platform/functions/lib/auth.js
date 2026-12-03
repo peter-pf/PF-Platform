@@ -503,6 +503,13 @@ export function areaForPath(pathname) {
     // daily reports. This area exposes ZERO financials. The approve / send-to-hr
     // transitions are further restricted to admin/partner IN the handler.
     if (pathname.startsWith('/api/daily-report'))  return 'field_ops';
+    // Assembly-Line Phase 1: single-source field-safe job list.
+    // Returns awarded jobs: {number, name, city_state, discipline, scope} only.
+    // ZERO financials, ZERO GC contact details. KV source: job_list_field_v1
+    // (written by sync/build-project-records.py --publish-field-list).
+    // Platform users (admin/partner/business_dev) read the job list here.
+    // The pf-field portal reads the same KV key directly (no cross-domain call).
+    if (pathname.startsWith('/api/job-list'))        return 'field_ops';
     // Field-safe project list (field portal GET /api/field-projects).
     // Returns ONLY {number, name} — ZERO financials, ZERO GC data. field_ops area
     // so the crew can populate the project dropdown. Handler also calls requireArea.
