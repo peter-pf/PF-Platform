@@ -49,10 +49,66 @@
 //   - Weather auto-fill is a no-op (no coords → no_location → client silently skips).
 //   - Crew hours, work narrative, delays, safety, and equipment sections work unchanged.
 
-// scope: array of 'ap'|'ri'|'hp' — work type(s) on this job. Used by the field
-// portal to pre-check the Production & Work scope checkboxes. Derived from the
-// project-master scope text; update when scope changes. null = no pre-check.
-// PF is primarily an AP (VSC/aggregate pier) contractor, so most jobs are ['ap'].
+// ── Scope parsing ─────────────────────────────────────────────────────────────
+//
+// parseScopeText(text) — parse a project-master "scope" string into an array of
+// 'ap'|'ri'|'hp' work types.  Keyword matching (case-insensitive):
+//   AP: "aggregate", "VSC", or standalone "AP"
+//   RI: "rigid" or standalone "RI"
+//   HP: "helical" or standalone "HP"
+//   default: ['ap'] when text is non-empty but no keyword matched (new scope
+//   values we don't yet understand — conservative guess for PF)
+//
+// Exported so test-production-20261203.mjs can verify the 3 known mixed jobs.
+export function parseScopeText(text) {
+  if (!text || typeof text !== 'string') return ['ap'];
+  const t = String(text).replace(/\n/g, ' ');
+  const scopes = [];
+  if (/aggregate|vsc|\bap\b/i.test(t))  scopes.push('ap');
+  if (/rigid|\bri\b/i.test(t))           scopes.push('ri');
+  if (/helical|\bhp\b/i.test(t))         scopes.push('hp');
+  return scopes.length ? scopes : ['ap']; // default AP when nothing matched
+}
+
+// ── Project scope map ─────────────────────────────────────────────────────────
+//
+// SCOPE_BY_PROJECT — maps every known project number to its parsed scope array.
+// Built from project-master.json "scope" text (2026-12-03 snapshot) plus
+// active jobs from FO_PROJECTS not yet in project-master.json.
+//
+// field-projects.js uses this lookup FIRST (overrides FO_PROJECTS[].scope) so
+// SP-driven projects (not in FO_PROJECTS) also receive the correct pre-check.
+//
+// Scope text sources:
+//   "Aggregate Piers - VSC's" → ['ap']           (34 jobs)
+//   "Aggregate Piers & Helical Pilings" → ['ap','hp']  (26-009)
+//   "HP / AP / RI"            → ['ap','ri','hp']  (26-030)
+//   "HP / AP"                 → ['ap','hp']       (26-031)
+export const SCOPE_BY_PROJECT = {
+  // ── from project-master.json (2026-12-03) ───────────────────────────
+  // Aggregate Piers - VSC's (AP only)
+  '25-015': ['ap'], '25-022': ['ap'], '25-026': ['ap'], '25-027': ['ap'],
+  '26-001': ['ap'], '26-002': ['ap'], '26-003': ['ap'], '26-004': ['ap'],
+  '26-005': ['ap'], '26-006': ['ap'], '26-007': ['ap'], '26-008': ['ap'],
+  '26-010': ['ap'], '26-011': ['ap'], '26-012': ['ap'], '26-013': ['ap'],
+  '26-014': ['ap'], '26-015': ['ap'], '26-016': ['ap'], '26-017': ['ap'],
+  '26-018': ['ap'],
+  // Mixed scopes
+  '26-009': ['ap', 'hp'], // "Aggregate Piers & Helical Pilings"
+  // ── active field jobs (in FO_PROJECTS; not yet in project-master.json) ──
+  '26-019': ['ap'], '26-020': ['ap'], '26-021': ['ap'], '26-022': ['ap'],
+  '26-023': ['ap'], '26-024': ['ap'], '26-025': ['ap'], '26-026': ['ap'],
+  '26-027': ['ap'], '26-028': ['ap'], '26-029': ['ap'],
+  // ── future jobs with known mixed scopes (from project-master additions) ──
+  '26-030': ['ap', 'ri', 'hp'], // "HP / AP / RI"
+  '26-031': ['ap', 'hp'],       // "HP / AP"
+};
+
+// ── Active field projects ─────────────────────────────────────────────────────
+//
+// scope: array of 'ap'|'ri'|'hp'. Derived from SCOPE_BY_PROJECT; kept in sync
+// manually when new projects go active. Used by field-projects.js as a fallback
+// for projects not in SCOPE_BY_PROJECT.
 export const FO_PROJECTS = [
   { number: '25-026',  name: 'The Granary',               city_state: 'Noblesville, IN',       address: 'S 8th St & Walnut St, Noblesville, IN 46060',     scope: ['ap'] },
   { number: '26-007',  name: 'Madison Lifestyle',         city_state: 'South Bend, IN',        address: '416 Dr Martin Luther King Jr Blvd, South Bend, IN 46601', scope: ['ap'] },

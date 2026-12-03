@@ -35,6 +35,10 @@ function assertNotIncludes(desc, str, sub) {
   assert(desc, !String(str).includes(sub), 'expected NOT to find: ' + JSON.stringify(sub));
 }
 
+// Also import parseScopeText and SCOPE_BY_PROJECT at runtime
+// (fo-projects-data is pure ESM with no side-effects, safe to import)
+import { parseScopeText, SCOPE_BY_PROJECT } from '../functions/lib/fo-projects-data.js';
+
 // ── Load source files ────────────────────────────────────────────────────────
 const totalsApiPath = path.join(root, 'functions/api/production-totals.js');
 const drApiPath     = path.join(root, 'functions/api/daily-report.js');
@@ -342,6 +346,162 @@ assertIncludes('PR9c: VALID_SCOPES set', drApiSrc, 'VALID_SCOPES');
 assertIncludes('PR9d: production field in buildBody', drApiSrc, 'production: (()');
 assertIncludes('PR9e: columnsInstalled derived from AP line', drApiSrc, "find((r) => r.scope === 'ap')");
 assertIncludes('PR9f: legacy migration in buildBody', drApiSrc, "scope: 'ap', qty: legCols");
+
+// ============================================================
+// PR11 — parseScopeText runtime tests (the 3 mixed jobs + pure-AP default)
+// ============================================================
+console.log('\n── PR11: parseScopeText runtime ────────────────────────────────');
+
+// Standard AP-only job
+{
+  const r = parseScopeText("Aggregate Piers - VSC's");
+  assertEq('PR11a: AP-only job: length 1', r.length, 1);
+  assertEq('PR11a: AP-only job: scope ap', r[0], 'ap');
+}
+// 26-009: "Aggregate Piers & Helical Pilings" -> AP+HP
+{
+  const r = parseScopeText('Aggregate Piers &\nHelical Pilings');
+  assert('PR11b: 26-009 includes ap', r.includes('ap'), String(r));
+  assert('PR11b: 26-009 includes hp', r.includes('hp'), String(r));
+  assertEq('PR11b: 26-009 no ri', r.includes('ri'), false);
+}
+// 26-031: "HP / AP" -> AP+HP
+{
+  const r = parseScopeText('HP / AP');
+  assert('PR11c: 26-031 includes ap', r.includes('ap'), String(r));
+  assert('PR11c: 26-031 includes hp', r.includes('hp'), String(r));
+  assertEq('PR11c: 26-031 no ri', r.includes('ri'), false);
+}
+// 26-030: "HP / AP / RI" -> all three
+{
+  const r = parseScopeText('HP / AP / RI');
+  assert('PR11d: 26-030 includes ap', r.includes('ap'), String(r));
+  assert('PR11d: 26-030 includes ri', r.includes('ri'), String(r));
+  assert('PR11d: 26-030 includes hp', r.includes('hp'), String(r));
+  assertEq('PR11d: 26-030 length 3', r.length, 3);
+}
+// Default: empty text -> AP
+{
+  const r = parseScopeText('');
+  assertEq('PR11e: empty text -> ap', r[0], 'ap');
+}
+// Default: null -> AP
+{
+  const r = parseScopeText(null);
+  assertEq('PR11f: null -> ap', r[0], 'ap');
+}
+// Unknown text -> AP (conservative default)
+{
+  const r = parseScopeText('Deep Foundations - Micropiles');
+  assertEq('PR11g: unknown text defaults to ap', r[0], 'ap');
+  assertEq('PR11g: unknown text length 1', r.length, 1);
+}
+
+// ============================================================
+// PR12 — SCOPE_BY_PROJECT entries for the 3 mixed jobs
+// ============================================================
+console.log('\n── PR12: SCOPE_BY_PROJECT mixed jobs ───────────────────────────');
+
+{
+  const s9 = SCOPE_BY_PROJECT['26-009'];
+  assert('PR12a: 26-009 defined', Array.isArray(s9), String(s9));
+  assert('PR12a: 26-009 ap', s9 && s9.includes('ap'));
+  assert('PR12a: 26-009 hp', s9 && s9.includes('hp'));
+  assert('PR12a: 26-009 no ri', s9 && !s9.includes('ri'));
+}
+{
+  const s30 = SCOPE_BY_PROJECT['26-030'];
+  assert('PR12b: 26-030 defined', Array.isArray(s30), String(s30));
+  assert('PR12b: 26-030 ap', s30 && s30.includes('ap'));
+  assert('PR12b: 26-030 ri', s30 && s30.includes('ri'));
+  assert('PR12b: 26-030 hp', s30 && s30.includes('hp'));
+}
+{
+  const s31 = SCOPE_BY_PROJECT['26-031'];
+  assert('PR12c: 26-031 defined', Array.isArray(s31), String(s31));
+  assert('PR12c: 26-031 ap', s31 && s31.includes('ap'));
+  assert('PR12c: 26-031 hp', s31 && s31.includes('hp'));
+  assert('PR12c: 26-031 no ri', s31 && !s31.includes('ri'));
+}
+// Known AP-only jobs should be ['ap']
+assertEq('PR12d: 26-007 is ap-only length', (SCOPE_BY_PROJECT['26-007']||[]).length, 1);
+assertEq('PR12d: 26-007 scope ap', (SCOPE_BY_PROJECT['26-007']||[])[0], 'ap');
+
+// ============================================================
+// PR13 — Cost code required check: behavioral tests (inline logic)
+// ============================================================
+console.log('\n── PR13: cost code required check logic ────────────────────────');
+
+// Inline reimplementation of alreadySent + missing-code check from save()
+function checkCostCodes(body, stateEditingId, stateReports) {
+  if (!body || !body.crew) return { blocked: false, missing: [] };
+  const alreadySent = (function() {
+    if (!stateEditingId) return false;
+    for (const r of stateReports) {
+      if (r.id === stateEditingId) {
+        return r.status === 'sent' || !!r.submittedAt;
+      }
+    }
+    return false;
+  }());
+  if (alreadySent) return { blocked: false, missing: [] };
+  const missing = body.crew.filter(function(m) {
+    return (m.hours != null && String(m.hours).trim()) && !m.costCode;
+  });
+  return { blocked: missing.length > 0, missing };
+}
+
+{
+  // Old sent report re-submitted without codes -> NOT blocked
+  const body = { crew: [{ name: 'Alice', hours: '8', costCode: '' }] };
+  const reports = [{ id: 'r1', status: 'sent' }];
+  const result = checkCostCodes(body, 'r1', reports);
+  assertEq('PR13a: sent report re-submit without codes = allowed', result.blocked, false);
+}
+{
+  // Draft submitted without codes -> BLOCKED
+  const body = { crew: [{ name: 'Alice', hours: '8', costCode: '' }] };
+  const reports = [{ id: 'r1', status: 'draft' }];
+  const result = checkCostCodes(body, 'r1', reports);
+  assertEq('PR13b: draft submit without codes = blocked', result.blocked, true);
+  assertEq('PR13b: missing count = 1', result.missing.length, 1);
+}
+{
+  // New report (no editingId) with missing code -> BLOCKED
+  const body = { crew: [{ name: 'Bob', hours: '9', costCode: '' }] };
+  const result = checkCostCodes(body, null, []);
+  assertEq('PR13c: new report without code = blocked', result.blocked, true);
+}
+{
+  // Report with submittedAt (regardless of status) -> NOT blocked
+  const body = { crew: [{ name: 'Carol', hours: '10', costCode: '' }] };
+  const reports = [{ id: 'r2', status: 'draft', submittedAt: '2026-11-01T12:00:00Z' }];
+  const result = checkCostCodes(body, 'r2', reports);
+  assertEq('PR13d: submittedAt = allowed', result.blocked, false);
+}
+{
+  // Draft with all codes filled -> NOT blocked (normal path)
+  const body = { crew: [{ name: 'Dave', hours: '8', costCode: '5220' }] };
+  const reports = [{ id: 'r3', status: 'draft' }];
+  const result = checkCostCodes(body, 'r3', reports);
+  assertEq('PR13e: draft with codes filled = allowed', result.blocked, false);
+}
+
+// ── field-projects.js uses SCOPE_BY_PROJECT ──────────────────────────────────
+console.log('\n── PR14: field-projects.js uses SCOPE_BY_PROJECT ───────────────');
+{
+  const fpSrc = readFileSync(path.join(root, 'functions/api/field-projects.js'), 'utf8');
+  assertIncludes('PR14a: imports SCOPE_BY_PROJECT', fpSrc, 'SCOPE_BY_PROJECT');
+  assertIncludes('PR14b: spreads SCOPE_BY_PROJECT into scopeMap', fpSrc, '{ ...SCOPE_BY_PROJECT }');
+}
+{
+  const fpDataSrc2 = readFileSync(path.join(root, 'functions/lib/fo-projects-data.js'), 'utf8');
+  assertIncludes('PR14c: parseScopeText exported', fpDataSrc2, 'export function parseScopeText(');
+  assertIncludes('PR14d: SCOPE_BY_PROJECT exported', fpDataSrc2, 'export const SCOPE_BY_PROJECT');
+  assertIncludes('PR14e: 26-009 ap+hp', fpDataSrc2, "'26-009': ['ap', 'hp']");
+  assertIncludes('PR14f: 26-030 all three', fpDataSrc2, "'26-030': ['ap', 'ri', 'hp']");
+  assertIncludes('PR14g: 26-031 ap+hp', fpDataSrc2, "'26-031': ['ap', 'hp']");
+}
 
 // ============================================================
 console.log('\n────────────────────────────────────────────────────────────────');

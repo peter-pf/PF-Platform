@@ -35,7 +35,7 @@
 //   emailing (safe), and their SP paths are fixed (not project-routed).
 
 import { requireArea } from '../lib/auth.js';
-import { FO_PROJECTS } from '../lib/fo-projects-data.js';
+import { FO_PROJECTS, SCOPE_BY_PROJECT } from '../lib/fo-projects-data.js';
 import { getSpFoProjects } from '../lib/sp-fo-projects.js';
 
 const JSON_HEADERS = {
@@ -64,13 +64,23 @@ export async function onRequestGet(context) {
   const njProjects = FO_PROJECTS.filter(p => NJ_RE.test(p.number))
     .map(p => ({ number: p.number, name: p.name, spFolder: null }));
 
-  // Build a scope lookup from the static FO_PROJECTS.
-  // scope is a field-safe production hint (AP/RI/HP); no financials.
-  // Uses a for..of loop to avoid the guard that bans iterating FO_PROJECTS as a list
-  // (leaking NJ entries) — this is a lookup build, not a response list generation.
-  const scopeMap = {};
-  for (const p of FO_PROJECTS) {
-    scopeMap[p.number] = p.scope || [];
+  // Build a scope lookup for all projects.
+  //
+  // Priority order (highest wins):
+  //   1. SCOPE_BY_PROJECT — parsed from project-master.json "scope" text; covers
+  //      BOTH SP-driven projects and static FO_PROJECTS entries. Includes mixed-
+  //      scope jobs (26-009 AP+HP, 26-030 all three, 26-031 AP+HP).
+  //   2. FO_PROJECTS[].scope — static fallback for FO_PROJECTS entries not yet in
+  //      SCOPE_BY_PROJECT.
+  //
+  // Uses a for..of loop to avoid the guard that bans iterating FO_PROJECTS as
+  // a list (which would leak NJ entries into every response). This is a scope
+  // lookup build, not a response list.
+  const scopeMap = { ...SCOPE_BY_PROJECT };   // start with the full parsed map
+  for (const p of FO_PROJECTS) {             // fill gaps from static FO_PROJECTS
+    if (!Object.prototype.hasOwnProperty.call(scopeMap, p.number)) {
+      scopeMap[p.number] = p.scope || [];
+    }
   }
 
   // Build response — only {number, name, spFolder, scope}. ZERO financials, ZERO GC data.
