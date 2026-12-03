@@ -10,8 +10,9 @@
 //
 // STORAGE (all in KV namespace PF_SCHEDULE):
 //   employee_home_addr:name:{displayName}  — private home address + hourly flag
-//     value: { address, hourly, updatedBy, updatedAt }
+//     value: { address, hourly, title?, updatedBy, updatedAt }
 //     Default hourly = true (assumed hourly when key absent or hourly unset).
+//     title is optional (defaults to "Field Operations" if absent); set by owners or the daemon.
 //
 //   project_addresses_v1  — JSON map { projectId: { address, updatedBy, updatedAt } }
 //     Overrides for the 2 projects missing from bundled data (26-026, 26-029)
@@ -21,7 +22,7 @@
 //   Returns:
 //   {
 //     ok: true,
-//     employees: [ { name, address, hourly } ],  // from D1 user list + KV
+//     employees: [ { name, address, hourly, title } ],  // from D1 user list + KV
 //     projectOverrides: { projectId: { address, updatedBy, updatedAt } },
 //     bundledCount: 35,   // how many projects resolve without a KV override
 //   }
@@ -100,6 +101,7 @@ export async function onRequestGet(context) {
     if (!u.name) continue;
     let address = '';
     let hourly  = true;
+    let title   = '';
     if (kv) {
       try {
         const raw = await kv.get('employee_home_addr:name:' + u.name);
@@ -107,10 +109,11 @@ export async function onRequestGet(context) {
           const entry = JSON.parse(raw);
           if (entry && entry.address) address = String(entry.address).trim();
           if (entry && entry.hourly === false) hourly = false;
+          if (entry && entry.title)  title   = String(entry.title).trim();
         }
       } catch (e) { /* non-fatal */ }
     }
-    employees.push({ name: u.name, address, hourly });
+    employees.push({ name: u.name, address, hourly, title });
   }
 
   // Load project address overrides from KV
@@ -154,32 +157,51 @@ export async function onRequestPatch(context) {
 
   // --- Employee home address ---
   if (type === 'employee') {
-    const name    = s(body.name, 300).trim();
-    const address = s(body.address, 500).trim();
-    const hourly  = (body.hourly === false) ? false : true;
+    const name = s(body.name, 300).trim();
     if (!name) return json({ status: 'error', message: 'name is required.' }, 400);
 
+    // Track which fields were explicitly provided so we only override those.
+    const hasAddress = Object.prototype.hasOwnProperty.call(body, 'address');
+    const hasHourly  = Object.prototype.hasOwnProperty.call(body, 'hourly');
+    const hasTitle   = Object.prototype.hasOwnProperty.call(body, 'title');
+
     const kvKey = 'employee_home_addr:name:' + name;
-    if (!address && hourly === true) {
-      // Clearing: check if we need to preserve a salaried flag
-      try {
-        const existing = await kv.get(kvKey);
-        if (existing) {
-          const parsed = JSON.parse(existing);
-          if (parsed && parsed.hourly === false) {
-            await kv.put(kvKey, JSON.stringify({ address: '', hourly: false, updatedBy: who, updatedAt: nowIso }));
-            return json({ ok: true, cleared: true });
-          }
-        }
-        await kv.delete(kvKey);
-      } catch (e) {
-        console.error('[drive-time-addresses PATCH emp] KV op failed:', e && e.message);
-        return json({ status: 'error', message: 'Failed to update address.' }, 500);
-      }
-      return json({ ok: true, deleted: true });
-    }
+
+    // Read existing record — MERGE preserves unknown fields (e.g. 'title' written by daemon).
+    let existing = {};
     try {
-      await kv.put(kvKey, JSON.stringify({ address, hourly, updatedBy: who, updatedAt: nowIso }));
+      const raw = await kv.get(kvKey);
+      if (raw) existing = JSON.parse(raw) || {};
+    } catch (_) { /* non-fatal, treat as empty */ }
+
+    // Resolve final values: use body value if provided, otherwise fall back to existing.
+    const address = hasAddress ? s(body.address, 500).trim() : (existing.address || '');
+    const hourly  = hasHourly  ? (body.hourly === false ? false : true) : (existing.hourly !== false);
+
+    // Clearing path: address explicitly set to blank (and no hourly override).
+    // Delete the KV key only when there are no other meaningful fields to keep.
+    if (hasAddress && !address && !hasHourly) {
+      const hasExtras = Object.keys(existing).some(
+        (k) => !['address', 'hourly', 'updatedBy', 'updatedAt'].includes(k) && existing[k]
+      ) || (hasTitle && s(body.title, 200).trim());
+      if (!hasExtras && hourly === true) {
+        try {
+          await kv.delete(kvKey);
+        } catch (e) {
+          console.error('[drive-time-addresses PATCH emp] KV op failed:', e && e.message);
+          return json({ status: 'error', message: 'Failed to update address.' }, 500);
+        }
+        return json({ ok: true, deleted: true });
+      }
+    }
+
+    // Build the merged record: start from existing (preserves all unknown fields),
+    // then apply only the fields present in this request.
+    const merged = Object.assign({}, existing, { address, hourly, updatedBy: who, updatedAt: nowIso });
+    if (hasTitle) merged.title = s(body.title, 200).trim();
+
+    try {
+      await kv.put(kvKey, JSON.stringify(merged));
     } catch (e) {
       console.error('[drive-time-addresses PATCH emp] KV write failed:', e && e.message);
       return json({ status: 'error', message: 'Failed to save address.' }, 500);

@@ -22,6 +22,10 @@
 // 19. PATCH /api/drive-time/addresses: saves hourly=false for salaried employee
 // 20. PATCH /api/drive-time/addresses: partner session allowed
 //
+// 21. PATCH /api/drive-time/addresses: PATCH address keeps title (merge preserves unknown fields)
+// 22. PATCH /api/drive-time/addresses: PATCH title keeps address/hourly
+// 23. GET  /api/drive-time/addresses: returns title from KV record
+//
 // Run:  node field/tests/test-drive-time-addresses-20261203.mjs
 
 import { strict as assert } from 'assert';
@@ -180,6 +184,8 @@ test('returns 200 for admin with employee list', async () => {
   assert.ok(alice, 'Alice should be in employee list');
   assert.equal(alice.address, '1 Main St', 'Alice address should be set');
   assert.equal(alice.hourly, true);
+  assert.ok('title' in alice, 'title property should be present in response');
+  assert.equal(alice.title, '', 'Alice title should be empty (not set in KV)');
   const bob = data.employees.find(e => e.name === 'Bob Smith');
   assert.ok(bob, 'Bob should be in employee list');
   assert.equal(bob.address, '', 'Bob address should be empty (not set)');
@@ -301,6 +307,76 @@ test('partner session allowed', async () => {
   const resp = await onRequestPatch(ctx);
   assert.equal(resp.status, 200, `Expected 200, got ${resp.status}`);
   assert.ok(kv._store['employee_home_addr:name:Jonathan Reinking'], 'KV key should be set');
+});
+
+// ===========================================================================
+// 21-23: Merge / title tests
+// ===========================================================================
+console.log('\n--- PATCH merge + title ---');
+
+test('PATCH address keeps existing title', async () => {
+  // Daemon set John Willis title; admin now updates address only.
+  // The title must survive the PATCH.
+  const kv = makeKV({
+    'employee_home_addr:name:John Willis': JSON.stringify({
+      address: '5 Old St, Fort Wayne IN 46808',
+      hourly: true,
+      title: 'Field Technical Specialist',
+    }),
+  });
+  const ctx = makeCtx({
+    role: 'admin',
+    method: 'PATCH',
+    body: { type: 'employee', name: 'John Willis', address: '10 New Rd, Fort Wayne IN 46808', hourly: true },
+    kv,
+  });
+  const resp = await onRequestPatch(ctx);
+  assert.equal(resp.status, 200, `Expected 200, got ${resp.status}`);
+  const stored = JSON.parse(kv._store['employee_home_addr:name:John Willis']);
+  assert.equal(stored.address, '10 New Rd, Fort Wayne IN 46808', 'address updated');
+  assert.equal(stored.title, 'Field Technical Specialist', 'title preserved after address PATCH');
+  assert.equal(stored.hourly, true, 'hourly preserved');
+});
+
+test('PATCH title keeps existing address and hourly', async () => {
+  // Admin updates only the title field — address and hourly must be unchanged.
+  const kv = makeKV({
+    'employee_home_addr:name:John Willis': JSON.stringify({
+      address: '5 Old St, Fort Wayne IN 46808',
+      hourly: true,
+      title: 'Field Ops',
+    }),
+  });
+  const ctx = makeCtx({
+    role: 'admin',
+    method: 'PATCH',
+    body: { type: 'employee', name: 'John Willis', title: 'Field Technical Specialist' },
+    kv,
+  });
+  const resp = await onRequestPatch(ctx);
+  assert.equal(resp.status, 200, `Expected 200, got ${resp.status}`);
+  const stored = JSON.parse(kv._store['employee_home_addr:name:John Willis']);
+  assert.equal(stored.title, 'Field Technical Specialist', 'title updated');
+  assert.equal(stored.address, '5 Old St, Fort Wayne IN 46808', 'address preserved after title PATCH');
+  assert.equal(stored.hourly, true, 'hourly preserved after title PATCH');
+});
+
+test('GET returns title from KV record', async () => {
+  const kv = makeKV({
+    'employee_home_addr:name:John Willis': JSON.stringify({
+      address: '5 Old St, Fort Wayne IN',
+      hourly: true,
+      title: 'Field Technical Specialist',
+    }),
+  });
+  const db = makeDB([{ name: 'John Willis', email: 'jwillis@pierfoundations.com' }]);
+  const ctx = makeCtx({ role: 'admin', kv, db });
+  const resp = await onRequestGet(ctx);
+  assert.equal(resp.status, 200, `Expected 200, got ${resp.status}`);
+  const data = await resp.json();
+  const john = data.employees.find(e => e.name === 'John Willis');
+  assert.ok(john, 'John Willis should be in employee list');
+  assert.equal(john.title, 'Field Technical Specialist', 'title returned from KV in GET response');
 });
 
 // ===========================================================================

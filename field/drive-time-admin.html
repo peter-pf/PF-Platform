@@ -50,6 +50,7 @@
             <tr>
               <th>Employee</th>
               <th>Home Address</th>
+              <th style="width:160px">Title</th>
               <th style="width:70px;text-align:center">Hourly</th>
               <th style="width:80px"></th>
             </tr>
@@ -196,15 +197,17 @@
   function renderEmployees() {
     const tbody = document.getElementById('emp-tbody');
     if (!_employees.length) {
-      tbody.innerHTML = '<tr><td colspan="4" style="color:var(--color-muted,#6b7280);font-size:0.8125rem">No users found.</td></tr>';
+      tbody.innerHTML = '<tr><td colspan="5" style="color:var(--color-muted,#6b7280);font-size:0.8125rem">No users found.</td></tr>';
       return;
     }
     tbody.innerHTML = _employees.map((emp, i) => {
-      const addrVal = esc(emp.address || '');
-      const hourly  = emp.hourly !== false;
+      const addrVal   = esc(emp.address || '');
+      const titleVal  = esc(emp.title   || '');
+      const hourly    = emp.hourly !== false;
       return '<tr data-emp-idx="' + i + '">'
         + '<td>' + esc(emp.name) + '</td>'
         + '<td><input type="text" class="emp-addr" data-emp-idx="' + i + '" value="' + addrVal + '" placeholder="Street address, City, ST ZIP"></td>'
+        + '<td><input type="text" class="emp-title" data-emp-idx="' + i + '" value="' + titleVal + '" placeholder="e.g. Field Technical Specialist"></td>'
         + '<td style="text-align:center"><input type="checkbox" class="emp-hourly" data-emp-idx="' + i + '"' + (hourly ? ' checked' : '') + ' title="Hourly employee (OT-eligible)"></td>'
         + '<td><button class="dta-save-btn emp-save" data-emp-idx="' + i + '">Save</button><span class="dta-status emp-status-' + i + '"></span></td>'
         + '</tr>';
@@ -223,13 +226,15 @@
   });
 
   async function saveEmployee(idx, btn) {
-    const emp    = _employees[idx];
-    const addrEl = document.querySelector('.emp-addr[data-emp-idx="' + idx + '"]');
-    const hEl    = document.querySelector('.emp-hourly[data-emp-idx="' + idx + '"]');
-    const statEl = document.querySelector('.emp-status-' + idx);
+    const emp     = _employees[idx];
+    const addrEl  = document.querySelector('.emp-addr[data-emp-idx="' + idx + '"]');
+    const titleEl = document.querySelector('.emp-title[data-emp-idx="' + idx + '"]');
+    const hEl     = document.querySelector('.emp-hourly[data-emp-idx="' + idx + '"]');
+    const statEl  = document.querySelector('.emp-status-' + idx);
     if (!addrEl || !hEl || !statEl || !emp) return;
 
     const address = addrEl.value.trim();
+    const title   = titleEl ? titleEl.value.trim() : (emp.title || '');
     const hourly  = hEl.checked;
 
     btn.disabled = true;
@@ -242,7 +247,7 @@
         method: 'PATCH',
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ type: 'employee', name: emp.name, address, hourly }),
+        body: JSON.stringify({ type: 'employee', name: emp.name, address, hourly, title }),
       });
     } catch (e) {
       setStatus(statEl, false, 'Network error');
@@ -254,6 +259,7 @@
     if (res.ok) {
       emp.address = address;
       emp.hourly  = hourly;
+      emp.title   = title;
       setStatus(statEl, true, 'Saved');
     } else {
       let msg = 'Error ' + res.status;
