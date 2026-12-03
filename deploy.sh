@@ -142,7 +142,52 @@ if [ -n "$FEATURE_CHANGES" ] && [ "$DOCS_DONE" -eq 1 ] && [ -z "$DOCS_CHANGES" ]
 fi
 echo "  ok docs gate passed"
 
-# ---- 2) CLEAN COPY + DEPLOY ---------------------------------------------------
+# ---- 2) WORKING-TREE INTEGRITY GUARD -----------------------------------------
+# Root-cause fix for the 2026-12-03 incident: platform/index.html was deleted
+# from the working tree (cause unresolved), so every deploy path -- both
+# deploy.sh and platform_sync_boop.sh -- rsynced a 2.5 MB app-less site to
+# production. The auth gate (HTTP 401) still returned 200 so neither guard
+# caught it. These checks block the deploy before staging so the same failure
+# mode is impossible.
+
+# 2a) Any tracked platform/ file missing from the working tree is a hard stop.
+#     The incident pattern is: file absent in working tree -> rsync omits it ->
+#     deployed silently without it. One missing file = one broken portal.
+DELETED_TRACKED="$(git -C "$REPO" ls-files --deleted -- platform/ 2>/dev/null)"
+if [ -n "$DELETED_TRACKED" ]; then
+  echo ""
+  echo "  X  DEPLOY BLOCKED: tracked platform/ files are missing from the working tree."
+  echo "  ---------------------------------------------------------------"
+  echo "$DELETED_TRACKED" | sed 's/^/      /'
+  echo "  ---------------------------------------------------------------"
+  echo "  Restore with: git checkout -- <file>  (or investigate the deletion)."
+  echo "  NEVER deploy with tracked platform files absent."
+  echo ""
+  exit 5
+fi
+
+# 2b) index.html must be present and not suspiciously small (< 100 KB signals
+#     a stub or truncation; the real app is ~2.5 MB).
+INDEX_HTML="$PLATFORM/index.html"
+if [ ! -f "$INDEX_HTML" ]; then
+  echo ""
+  echo "  X  DEPLOY BLOCKED: platform/index.html is MISSING."
+  echo "     Restore with: git -C $REPO checkout -- platform/index.html"
+  echo ""
+  exit 5
+fi
+INDEX_SIZE="$(wc -c < "$INDEX_HTML")"
+if [ "$INDEX_SIZE" -lt 102400 ]; then
+  echo ""
+  echo "  X  DEPLOY BLOCKED: platform/index.html is only ${INDEX_SIZE} bytes (< 100 KB)."
+  echo "     The real portal app is ~2.5 MB. This looks like a stub or truncated file."
+  echo "     Inspect the file before deploying."
+  echo ""
+  exit 5
+fi
+echo "  ok working-tree integrity: no deleted tracked files, index.html ${INDEX_SIZE} bytes"
+
+# ---- 3) CLEAN COPY + DEPLOY ---------------------------------------------------
 set -a; . "$ENV_FILE"; set +a
 : "${CLOUDFLARE_API_TOKEN:?missing in .env}"; : "${CLOUDFLARE_ACCOUNT_ID:?missing in .env}"
 
@@ -154,6 +199,25 @@ rsync -a \
   --exclude '.claude' \
   "$PLATFORM/" "$STAGE/"
 
+# 3a) After staging: verify index.html made it in and matches source size.
+STAGE_INDEX="$STAGE/index.html"
+if [ ! -f "$STAGE_INDEX" ]; then
+  echo ""
+  echo "  X  DEPLOY BLOCKED: index.html did NOT make it into the staging copy."
+  echo "     This should not happen after the pre-stage guard. Investigate rsync."
+  echo ""
+  exit 5
+fi
+STAGE_SIZE="$(wc -c < "$STAGE_INDEX")"
+if [ "$STAGE_SIZE" -ne "$INDEX_SIZE" ]; then
+  echo ""
+  echo "  X  DEPLOY BLOCKED: staged index.html size (${STAGE_SIZE}) != source (${INDEX_SIZE})."
+  echo "     Mismatch suggests a copy error. Investigate before deploying."
+  echo ""
+  exit 5
+fi
+echo "  ok stage verified: index.html ${STAGE_SIZE} bytes in $STAGE"
+
 if [ "$DRYRUN" -eq 1 ]; then
   echo "  ok dry-run: clean copy staged at $STAGE (NOT deployed). Files: $(find "$STAGE" -type f | wc -l)"
   exit 0
@@ -163,18 +227,18 @@ echo "  -> deploying to --branch $BRANCH ..."
 ( cd "$STAGE" && npx wrangler pages deploy . --project-name pf-platform --branch "$BRANCH" ) \
   | tail -4
 
-# ---- 3) VERIFY CANONICAL (production) -----------------------------------------
+# ---- 4) VERIFY CANONICAL (production) -----------------------------------------
 echo "  -> verifying canonical deployment ..."
 curl -s "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/pages/projects/pf-platform" \
   -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
   | python3 -c "import sys,json; d=json.load(sys.stdin)['result']['canonical_deployment']; t=d['deployment_trigger']['metadata']['branch']; e=d['environment']; print('     canonical: env=%s branch=%s created=%s' % (e,t,d['created_on'])); sys.exit(0 if e=='production' else 1)" \
   || { echo "  X  canonical is NOT production. Investigate."; exit 3; }
 
-# ---- 4) AUTH GATE CHECK -------------------------------------------------------
+# ---- 5) AUTH GATE CHECK -------------------------------------------------------
 CODE="$(curl -s -o /dev/null -w '%{http_code}' https://pf-platform.pages.dev/)"
 echo "     auth gate on root: HTTP $CODE (expect 401)"
 
-# ---- 5) DEFINITION OF DONE REMINDER ------------------------------------------
+# ---- 6) DEFINITION OF DONE REMINDER ------------------------------------------
 echo ""
 echo "  DEPLOYED. Definition of Done remaining:"
 echo "    [ ] commit + push the feature files (git add ...; git commit; git push origin website-build-20260609)"
