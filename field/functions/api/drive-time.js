@@ -6,14 +6,14 @@
 //
 // BETA GATE:
 //   The KV key `drive_time_beta_v1` controls who can call this endpoint.
-//   - absent / 'admin_partner': only admin and partner sessions are allowed.
-//     field_ops returns 403 (even if they guess the URL).
-//   - 'all': all roles may call it (post-Brad go-live).
+//   - absent / 'admin_partner': ONLY admin and partner may call it. All other
+//     roles (business_dev, field_ops, hr) get 403 regardless of URL knowledge.
+//   - 'all': all authenticated roles may call it (post-Brad go-live).
 //   The gate is enforced here IN ADDITION to the middleware RBAC gate so the
 //   endpoint fails closed even if the middleware area map changes.
 //
 // RBAC: field_ops area in auth.js (all authenticated roles pass the middleware).
-//       The beta gate narrows it further at runtime.
+//       The beta gate restricts to admin/partner only by default.
 //
 // REQUEST BODY:
 //   {
@@ -144,10 +144,14 @@ export async function onRequestPost(context) {
 
   const kv = env && env.PF_SCHEDULE;
 
-  // Beta gate: restrict to admin/partner unless flag = 'all'.
+  // Beta gate: only admin/partner may call this endpoint unless the KV flag
+  // is 'all' (post-go-live). business_dev, field_ops, hr all get 403 by default.
   const flag = await betaFlag(kv);
-  if (flag !== 'all' && session && session.role === 'field_ops') {
-    return json({ status: 'forbidden', message: 'Drive-time beta is not yet enabled for crew.' }, 403);
+  if (flag !== 'all') {
+    const role = session && session.role;
+    if (role !== 'admin' && role !== 'partner') {
+      return json({ status: 'forbidden', message: 'Drive-time beta is not yet enabled.' }, 403);
+    }
   }
 
   // Parse and validate request body.

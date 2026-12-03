@@ -248,6 +248,13 @@ test('returns 403 for field_ops role (beta gate)', async () => {
   assert.equal(resp.status, 403, `Expected 403, got ${resp.status}`);
 });
 
+test('returns 403 for business_dev role (beta gate)', async () => {
+  // beta gate blocks all non-owner roles, not just field_ops
+  const ctx = makeContext({ role: 'business_dev', body: { travelType: 'home_to_job', employeeName: 'Tim', toProjectId: '25-026' } });
+  const resp = await onRequestPost(ctx);
+  assert.equal(resp.status, 403, `Expected 403, got ${resp.status}`);
+});
+
 test('home_to_job adds +30 buffer minutes', async () => {
   const homeAddr  = JSON.stringify({ address: '1234 Elm St, Fort Wayne IN 46802', updatedBy: 'admin', updatedAt: '' });
   const projAddrs = JSON.stringify({ '25-026': { address: '1200 Granary Dr, Fort Wayne IN 46801' } });

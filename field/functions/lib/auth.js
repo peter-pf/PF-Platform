@@ -502,6 +502,7 @@ const PAGE_AREAS = {
   // (admin + partner only). Home addresses are PRIVATE. Same area as other owner
   // tools so BD and field_ops are blocked from even loading the page.
   '/drive-time-admin.html':  'financials_global',
+  '/drive-time-admin':       'financials_global', // CF Pages clean-URL form (308 from .html)
   '/sop-additions.html':            'preconstruction', // BD: precon SOPs — BD ok
   '/sop-additions-standalone.html': 'preconstruction', // BD: precon SOPs — BD ok
   '/manual.html':            'general',          // platform how-to (non-sensitive)
@@ -709,17 +710,20 @@ export function areaForPath(pathname) {
     // from even reaching the owner check and getting a meaningful response.
     if (pathname.startsWith('/api/mailing-lists')) return 'field_ops';
     // Drive-time address management (beta). OWNER-ONLY: home addresses are PRIVATE.
-    // 'financials_global' = admin + partner only; field_ops and business_dev are
-    // BLOCKED at the middleware before the handler is reached.
-    // This entry MUST come before the broader '/api/drive-time' prefix check below.
-    if (pathname.startsWith('/api/drive-time/addresses')) return 'financials_global';
+    // CF Pages maps functions/api/drive-time-addresses.js  →  /api/drive-time-addresses
+    // (hyphen, not slash). 'financials_global' = admin + partner only;
+    // field_ops and business_dev are BLOCKED at the middleware.
+    // Exact match + sub-path prefix so future sub-routes inherit the same area.
+    if (pathname === '/api/drive-time-addresses' ||
+        pathname.startsWith('/api/drive-time-addresses/')) return 'financials_global';
     // Drive-time route estimate (beta). field_ops area = admin/partner/business_dev/
     // field_ops so the middleware passes the request through. The beta gate inside
-    // /api/drive-time further restricts field_ops at runtime (KV flag drive_time_beta_v1
-    // must be 'all' for field_ops to call it; otherwise 403 from the handler).
+    // /api/drive-time restricts to admin/partner only by default.
     // ZERO financials (miles + minutes only). Without this entry the path falls to
     // default-deny (admin-only) even during the beta.
-    if (pathname.startsWith('/api/drive-time'))     return 'field_ops';
+    // EXACT paths only — drive-time-addresses must NOT fall through to field_ops.
+    if (pathname === '/api/drive-time' ||
+        pathname === '/api/drive-time-weekly') return 'field_ops';
     // Weekly drive-time summary for owners (beta). Same area as /api/drive-time.
     // The handler additionally requires admin/partner role (enforced inside the handler).
     // Cost Codes reference (QuickBooks chart of accounts). field_ops area so the
