@@ -80,6 +80,10 @@
   #mod-daily-reports .dr-status.submitted{background:rgba(210,153,34,.18);color:var(--amber);}
   #mod-daily-reports .dr-status.approved{background:rgba(63,185,80,.15);color:var(--green);}
   #mod-daily-reports .dr-status.sentToHR{background:rgba(47,109,246,.15);color:#5b8cff;}
+  #mod-daily-reports .dr-signoff{font-size:11px;padding:1px 8px;border-radius:10px;margin-left:4px;}
+  #mod-daily-reports .dr-signoff.so-pending{background:rgba(210,153,34,.13);color:var(--amber);}
+  #mod-daily-reports .dr-signoff.so-complete{background:rgba(63,185,80,.15);color:var(--green);}
+  #mod-daily-reports .dr-signoff.so-disputed{background:rgba(220,38,38,.12);color:#dc2626;}
   #mod-daily-reports .btn-sm{font-size:12px;padding:3px 10px;}
   #mod-daily-reports .dr-rm{flex:0 0 auto;font-size:12px;line-height:1;padding:5px 9px;border:1px solid var(--border);border-radius:6px;background:transparent;color:var(--text-3);cursor:pointer;}
   #mod-daily-reports .dr-rm:hover{border-color:var(--amber);color:var(--amber);}
@@ -2237,6 +2241,23 @@ try {
     return '<span class="dr-status '+cls+'">'+E(label)+'</span>';
   }
 
+  // Build a sign-off status chip from r.signoffs array.
+  // Returns '' if no sign-offs or not a sent report.
+  function signoffChip(r){
+    if(!Array.isArray(r.signoffs)||!r.signoffs.length)return '';
+    var total=r.signoffs.length;
+    var agreed=r.signoffs.filter(function(s){return s.status==='agreed';}).length;
+    var disputed=r.signoffs.filter(function(s){return s.status==='disputed';}).length;
+    var pending=total-agreed-disputed;
+    if(disputed>0){
+      return '<span class="dr-signoff so-disputed">Disputed</span>';
+    }
+    if(pending===0){
+      return '<span class="dr-signoff so-complete">Sign-off complete</span>';
+    }
+    return '<span class="dr-signoff so-pending">Awaiting sign-off ('+agreed+'/'+total+')</span>';
+  }
+
   function renderList(){
     var host=document.getElementById('drList');if(!host)return;
     var rs=state.reports.slice().sort(function(a,b){return String(b.createdAt||'').localeCompare(String(a.createdAt||''));});
@@ -2266,7 +2287,7 @@ try {
         return safeFileLink(a.webUrl,nm)+b;
       }).join(', ');
       return '<div class="dr-item">'
-        +'<div><strong>'+E(window.pfFmtDate(r.date)||'')+' - '+E(r.projectName||r.projectId||'')+'</strong> '+statusChip(r.status)+'</div>'
+        +'<div><strong>'+E(window.pfFmtDate(r.date)||'')+' - '+E(r.projectName||r.projectId||'')+'</strong> '+statusChip(r.status)+signoffChip(r)+'</div>'
         +'<div class="dr-muted" style="font-size:12px">Supt/Foreman '+E(r.foreman||'-')+(crewH?' - crew '+crewH:'')+(prod.length?' - '+prod.join(', '):'')+(weatherH.length?' - '+weatherH.join(' '):'')+'</div>'
         +(r.workCompleted?'<div style="font-size:13px">'+E(r.workCompleted)+'</div>':'')
         +(attachH?'<div class="dr-muted" style="font-size:12px">Files: '+attachH+'</div>':'')

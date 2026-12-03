@@ -316,6 +316,10 @@ const AREA_ROLES = {
   // enforced separately via the `restricted` session flag in the middleware,
   // not by role — a restricted session is blocked from every other area.
   reset:            ['admin', 'partner', 'business_dev', 'field_ops'],
+  // Public: no session required at all. The middleware exempts these paths before
+  // the session gate fires. If roleCanAccess IS called (tests, future code), any
+  // authenticated role passes (the endpoint validates its own token or no-auth).
+  public:           ['admin', 'partner', 'business_dev', 'field_ops', 'hr'],
 };
 
 // Does `role` have access to `area`? Unknown area => admin-only (fail closed).
@@ -713,6 +717,13 @@ export function areaForPath(pathname) {
     // would fall to default-deny (admin-only), blocking partner/field_ops callers
     // from even reaching the owner check and getting a meaningful response.
     if (pathname.startsWith('/api/mailing-lists')) return 'field_ops';
+    // Crew sign-off (token-only, no session required). The middleware exempts it
+    // via PUBLIC_PATHS (/signoff) and AUTH_ENDPOINTS (/api/signoff) so a session
+    // is never required. This entry is DELIBERATE and NARROW (exact path only):
+    // the 'public' area ensures that IF areaForPath is ever called (e.g. by a
+    // test or future code path), the endpoint is not silently default-denied.
+    // The signoff.js handler validates its own token; it never trusts a session.
+    if (pathname === '/api/signoff') return 'public';
     // Drive-time address management (beta). OWNER-ONLY: home addresses are PRIVATE.
     // CF Pages maps functions/api/drive-time-addresses.js  →  /api/drive-time-addresses
     // (hyphen, not slash). 'financials_global' = admin + partner only;

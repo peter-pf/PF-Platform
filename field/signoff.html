@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Confirm Your Hours - PF Field Portal</title>
+<meta name="theme-color" content="#1F6FB2">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PF Field">
+<style>
+  :root{
+    --accent:#006DB0;--accent-dark:#005A91;--accent-light:#EBF4FB;
+    --text:#1A2233;--text-soft:#4A5568;--border:#D1D5DB;
+    --bg:#F3F4F6;--card:#ffffff;--error:#dc2626;
+    --green:#15803d;--amber:#B45309;
+  }
+  *{box-sizing:border-box;margin:0;padding:0;}
+  body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--text);min-height:100vh;display:flex;flex-direction:column;align-items:center;justify-content:flex-start;padding:24px 16px 48px;}
+  .card{background:var(--card);border-radius:12px;border:1px solid var(--border);padding:28px 24px;width:100%;max-width:520px;margin-top:24px;}
+  .logo{font-size:17px;font-weight:700;color:var(--accent);letter-spacing:.01em;margin-bottom:4px;}
+  .logo span{color:var(--text-soft);font-weight:400;}
+  h1{font-size:20px;font-weight:700;margin-bottom:4px;line-height:1.2;}
+  .sub{font-size:13px;color:var(--text-soft);margin-bottom:20px;}
+  table.day-table{width:100%;border-collapse:collapse;font-size:14px;margin-bottom:20px;}
+  table.day-table th{text-align:left;font-weight:600;color:var(--text-soft);font-size:12px;text-transform:uppercase;letter-spacing:.04em;padding:5px 0 3px;}
+  table.day-table td{padding:5px 0;border-bottom:1px solid #F0F1F3;vertical-align:top;}
+  table.day-table tr:last-child td{border-bottom:none;}
+  .label{font-weight:500;width:40%;color:var(--text);padding-right:12px;}
+  .sep{height:1px;background:var(--border);margin:16px 0;}
+  .btn-row{display:flex;gap:10px;margin-top:16px;}
+  button{flex:1;padding:12px;border-radius:8px;font-size:15px;font-weight:600;border:none;cursor:pointer;transition:background .15s;}
+  .btn-agree{background:var(--accent);color:#fff;}
+  .btn-agree:hover{background:var(--accent-dark);}
+  .btn-dispute{background:#F3F4F6;color:var(--text);border:1px solid var(--border);}
+  .btn-dispute:hover{background:#E5E7EB;}
+  button:disabled{opacity:.5;cursor:not-allowed;}
+  .dispute-box{margin-top:14px;display:none;}
+  .dispute-box label{font-size:13px;font-weight:600;color:var(--text);display:block;margin-bottom:5px;}
+  .dispute-box textarea{width:100%;border:1px solid var(--border);border-radius:7px;padding:9px;font-size:14px;font-family:inherit;resize:vertical;min-height:80px;color:var(--text);}
+  .dispute-box textarea:focus{outline:none;border-color:var(--accent);}
+  .dispute-submit{margin-top:9px;width:100%;background:#dc2626;color:#fff;border-radius:8px;padding:12px;font-size:15px;font-weight:600;border:none;cursor:pointer;}
+  .dispute-submit:hover{background:#b91c1c;}
+  .notice{padding:14px 16px;border-radius:8px;font-size:14px;margin-bottom:16px;}
+  .notice.ok{background:#F0FDF4;border:1px solid #86EFAC;color:var(--green);}
+  .notice.warn{background:#FFFBEB;border:1px solid #FCD34D;color:var(--amber);}
+  .notice.err{background:#FEF2F2;border:1px solid #FECACA;color:var(--error);}
+  #loading{color:var(--text-soft);font-size:15px;padding:32px 0;text-align:center;}
+</style>
+</head>
+<body>
+<div class="logo">PF Field Portal <span>/ Crew Confirmation</span></div>
+
+<div id="loading">Loading...</div>
+
+<div id="app" style="display:none;width:100%;max-width:520px;"></div>
+
+<script>
+(function(){
+  'use strict';
+  var E = window.esc || function(s){return s==null?'':String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');};
+
+  function params(){
+    var s=window.location.search.slice(1);
+    var o={};
+    s.split('&').forEach(function(p){var i=p.indexOf('=');if(i>0)o[decodeURIComponent(p.slice(0,i))]=decodeURIComponent(p.slice(i+1));});
+    return o;
+  }
+
+  function fmtHours(h){
+    if(h==null||h==='')return '-';
+    var n=parseFloat(h);
+    if(isNaN(n))return '-';
+    return n.toFixed(2)+'h';
+  }
+
+  function renderDay(day){
+    var rows=[
+      ['Date', E(day.reportDate ? (function(d){var m=d.match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?m[2]+'/'+m[3]+'/'+m[1]:d;})(day.reportDate) : '')],
+      ['Job', E(day.jobNumber||'-')],
+      ['Cost Code', E(day.costCode||'-')],
+      ['Start / End', day.startTime||day.endTime ? E((day.startTime||'-')+' to '+(day.endTime||'-')) : '-'],
+      ['Onsite Hours', fmtHours(day.onsiteHours)],
+      ['Regular', fmtHours(day.onsiteReg)],
+      ['Daily OT', fmtHours(day.onsiteOt)],
+    ];
+    if(day.driveHours!=null&&day.driveHours!==''){
+      rows.push(['Drive Time', fmtHours(day.driveHours)+(day.travelDesc?' ('+E(day.travelDesc)+')':'')]);
+    }
+    if(day.perDiem){rows.push(['Per Diem','Yes']);}
+    if(day.activities){rows.push(['Activities', E(day.activities)]);}
+    var trs=rows.map(function(r){return '<tr><td class="label">'+r[0]+'</td><td>'+r[1]+'</td></tr>';}).join('');
+    return '<table class="day-table"><thead><tr><th colspan="2">Your Day Summary</th></tr></thead><tbody>'+trs+'</tbody></table>';
+  }
+
+  function showError(msg){
+    document.getElementById('loading').style.display='none';
+    var app=document.getElementById('app');
+    app.style.display='block';
+    app.innerHTML='<div class="card"><p class="notice err">'+E(msg)+'</p></div>';
+  }
+
+  function showAlreadyDone(data){
+    document.getElementById('loading').style.display='none';
+    var app=document.getElementById('app');
+    app.style.display='block';
+    var status=data.status==='agreed'?'confirmed':'flagged for review';
+    var color=data.status==='agreed'?'ok':'warn';
+    app.innerHTML='<div class="card">'
+      +'<h1>Already '+E(status)+'</h1>'
+      +'<p class="sub">This confirmation was completed on '+E(data.signedAt?data.signedAt.slice(0,10):'a previous visit')+'.</p>'
+      +(data.note?'<p class="notice warn">Your note: '+E(data.note)+'</p>':'')
+      +'<div class="sep"></div>'
+      +renderDay(data.day)
+      +'</div>';
+  }
+
+  function showForm(data, token){
+    document.getElementById('loading').style.display='none';
+    var app=document.getElementById('app');
+    app.style.display='block';
+    app.innerHTML='<div class="card">'
+      +'<h1>Confirm Your Hours</h1>'
+      +'<p class="sub">Please review your day and confirm everything looks correct.</p>'
+      +'<div class="sep"></div>'
+      +renderDay(data.day)
+      +'<div class="sep"></div>'
+      +'<div class="btn-row">'
+      +'<button class="btn-agree" id="btnAgree">I agree</button>'
+      +'<button class="btn-dispute" id="btnDispute">Something\'s wrong</button>'
+      +'</div>'
+      +'<div class="dispute-box" id="disputeBox">'
+      +'<label for="disputeNote">Please describe the issue:</label>'
+      +'<textarea id="disputeNote" placeholder="e.g. My hours were 9, not 10. I did not get per diem." maxlength="2000"></textarea>'
+      +'<button class="dispute-submit" id="btnSubmitDispute">Submit dispute</button>'
+      +'</div>'
+      +'<p id="actionMsg" style="margin-top:14px;font-size:14px;color:var(--error);display:none;"></p>'
+      +'</div>';
+
+    document.getElementById('btnAgree').addEventListener('click',function(){
+      submit(token,'agreed','');
+    });
+    document.getElementById('btnDispute').addEventListener('click',function(){
+      var box=document.getElementById('disputeBox');
+      box.style.display=box.style.display==='block'?'none':'block';
+    });
+    document.getElementById('btnSubmitDispute').addEventListener('click',function(){
+      var note=document.getElementById('disputeNote').value.trim();
+      if(!note){setMsg('Please describe the issue before submitting.');return;}
+      submit(token,'disputed',note);
+    });
+  }
+
+  function setMsg(msg){
+    var el=document.getElementById('actionMsg');
+    if(el){el.textContent=msg;el.style.display='block';}
+  }
+
+  function setButtons(disabled){
+    ['btnAgree','btnDispute','btnSubmitDispute'].forEach(function(id){
+      var el=document.getElementById(id);
+      if(el)el.disabled=disabled;
+    });
+  }
+
+  function submit(token, action, note){
+    setButtons(true);
+    setMsg('Submitting...');
+    fetch('/api/signoff',{
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({token:token,action:action,note:note}),
+    }).then(function(r){return r.json();}).then(function(d){
+      if(d.ok){
+        var app=document.getElementById('app');
+        var msg=action==='agreed'
+          ?'<div class="notice ok">Your hours have been confirmed. Thank you!</div>'
+          :'<div class="notice warn">Your dispute has been submitted. A manager will follow up.</div>';
+        app.innerHTML='<div class="card">'+msg+'</div>';
+      } else {
+        var m=d.message||'An error occurred. Please try again.';
+        if(d.status==='already_actioned')m='This link has already been used.';
+        setMsg(m);setButtons(false);
+      }
+    }).catch(function(){
+      setMsg('Network error. Please try again.');
+      setButtons(false);
+    });
+  }
+
+  // --- main ---
+  var p=params();
+  var token=p.t||'';
+  if(!token){showError('Invalid or missing confirmation link.');return;}
+
+  fetch('/api/signoff?t='+encodeURIComponent(token))
+    .then(function(r){return r.json();})
+    .then(function(d){
+      if(!d||d.status==='not_found'){showError('This confirmation link was not found or has expired.');return;}
+      if(d.status==='invalid'||d.status==='error'){showError(d.message||'An error occurred.');return;}
+      if(d.status!=='pending'){showAlreadyDone(d);return;}
+      showForm(d, token);
+    })
+    .catch(function(){
+      showError('Could not load your confirmation link. Please check your connection and try again.');
+    });
+})();
+</script>
+</body>
+</html>

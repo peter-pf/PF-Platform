@@ -35,13 +35,18 @@ import { serviceLogAllowed } from './lib/servicelog-access.js';
 const PUBLIC_PATHS = ['/favicon.ico', '/robots.txt',
   '/login.html', '/login', '/denied.html', '/denied',
   '/forgot-password.html', '/forgot-password',
-  '/reset.html', '/reset'];
+  '/reset.html', '/reset',
+  // /signoff: public, token-only auth (no session required — employees click links
+  // from their email without a portal account). Narrowly listed by exact path only.
+  '/signoff.html', '/signoff'];
 
 // Paths that bypass the SESSION gate (they ARE the auth surface).
 // /api/forgot-password and /api/reset-by-token are public (no session required —
 // users have forgotten their password). They validate themselves internally.
 const AUTH_ENDPOINTS = ['/api/login', '/api/logout',
-  '/api/forgot-password', '/api/reset-by-token'];
+  '/api/forgot-password', '/api/reset-by-token',
+  // /api/signoff: public, token-only auth. Narrowly listed — only this exact path.
+  '/api/signoff'];
 
 // The reset page + endpoint a RESTRICTED (must_reset) session is allowed to use.
 const RESET_PAGE = '/reset-password.html';
