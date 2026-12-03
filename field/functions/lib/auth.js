@@ -704,6 +704,15 @@ export function areaForPath(pathname) {
     // would fall to default-deny (admin-only), blocking partner/field_ops callers
     // from even reaching the owner check and getting a meaningful response.
     if (pathname.startsWith('/api/mailing-lists')) return 'field_ops';
+    // Drive-time route estimate (beta). field_ops area = admin/partner/business_dev/
+    // field_ops so the middleware passes the request through. The beta gate inside
+    // /api/drive-time further restricts field_ops at runtime (KV flag drive_time_beta_v1
+    // must be 'all' for field_ops to call it; otherwise 403 from the handler).
+    // ZERO financials (miles + minutes only). Without this entry the path falls to
+    // default-deny (admin-only) even during the beta.
+    if (pathname.startsWith('/api/drive-time'))     return 'field_ops';
+    // Weekly drive-time summary for owners (beta). Same area as /api/drive-time.
+    // The handler additionally requires admin/partner role (enforced inside the handler).
     // Cost Codes reference (QuickBooks chart of accounts). field_ops area so the
     // crew and office can both look up codes. The handler SERVER-SIDE filters
     // restricted rows (balance sheet / income / management / insurance / interest)

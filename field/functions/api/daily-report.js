@@ -27,6 +27,8 @@
 //     maintenance:[{category, type, item, hourAtFailure}], // per-category rows: Failure/Maintenance + detail + machine hour -- NO $ (subcategory removed R7)
 //     futureIssues:[{equipment, description}],// maintenance to identify later (feeds a Phase 2 compiled view) -- NO $
 //     attachments:[{name, itemId, webUrl, bucket}], // SharePoint file refs from /api/field-upload (Hand Logs / GUHM Data) -- refs only, bytes live in SharePoint, NO $
+//     travel:[{employeeName, type, fromProjectId, routeMiles, routeMinutes, bufferMinutes, totalMinutes, manual, note}],
+//                                            // BETA (drive-time) -- omitted on old records, stripped for field_ops
 //     status,                                // 'draft'|'sent'  (no approval states anymore)
 //     createdBy, createdAt, updatedAt,
 //     submittedBy, submittedAt,              // set from session on FIRST submit (never overwritten by an edit)
@@ -106,6 +108,8 @@ const MAX_MAINT_ROWS = 60;   // maintenance rows cap (5 categories, each can add
 const MAX_FUTURE_ROWS = 50;  // future-issue rows cap
 const MAX_ATTACH_ROWS = 50;  // attachment refs cap (SharePoint drive-item refs)
 const MAX_DELAY_ROWS = 50;   // delay-entry rows cap
+const MAX_TRAVEL_ROWS = 60;  // travel entries cap (drive-time beta)
+const MAX_TRAVEL_NOTE = 300; // note per travel entry
 
 // Approval actions ('approve','send-to-hr') are REMOVED. The remaining actions
 // are create/update (draft persistence) and submit (the 3-step PDF+email+SP flow).
@@ -263,6 +267,48 @@ function cleanDelayEntries(input) {
   return out;
 }
 
+// Rebuild a clean TRAVEL array for the drive-time beta. Each entry:
+//   {employeeName, type, fromProjectId, routeMiles, routeMinutes, bufferMinutes,
+//    totalMinutes, manual, note}
+// NO $. Travel minutes are hours-worked data for payroll, not a dollar amount.
+// BACKWARD COMPAT: old records without a travel field load fine (treated as []).
+// BETA: the array is accepted from admin/partner sessions; stripped for field_ops
+// (enforced in buildBody by the caller, which passes the session role).
+// PAYROLL NOTE: CONFIRM OT treatment with OneDigital before go-live.
+const VALID_TRAVEL_TYPES = { home_to_job: 1, job_to_home: 1, job_to_job: 1 };
+function cleanTravel(input) {
+  if (!Array.isArray(input)) return [];
+  const out = [];
+  for (const r of input.slice(0, MAX_TRAVEL_ROWS)) {
+    if (!r || typeof r !== 'object') continue;
+    const employeeName  = s(r.employeeName, MAX_SHORT);
+    const type          = s(r.type, MAX_SHORT);
+    const fromProjectId = s(r.fromProjectId, MAX_SHORT);
+    // Skip rows with no employee name — a nameless travel entry can't be used for OT.
+    if (!employeeName) continue; // skip wholly empty rows
+    // Validate travel type
+    const validType = VALID_TRAVEL_TYPES[type] ? type : '';
+    // Server-computed numeric fields — accept only finite numbers or null.
+    function safeNum(v) {
+      if (v == null) return null;
+      const n = parseFloat(String(v).replace(/[^0-9.-]/g, ''));
+      return isFinite(n) && n >= 0 ? Math.round(n * 10) / 10 : null;
+    }
+    const routeMiles    = safeNum(r.routeMiles);
+    const routeMinutes  = safeNum(r.routeMinutes);
+    const bufferMinutes = safeNum(r.bufferMinutes);
+    const totalMinutes  = safeNum(r.totalMinutes);
+    const manual        = !!r.manual;
+    const note          = s(r.note, MAX_TRAVEL_NOTE);
+    out.push({
+      employeeName, type: validType, fromProjectId,
+      routeMiles, routeMinutes, bufferMinutes, totalMinutes,
+      manual, note,
+    });
+  }
+  return out;
+}
+
 // Rebuild a clean FUTURE-ISSUES array: [{equipment, description}]. Names + free
 // text only -- NO $. These persist so a Phase 2 view can compile them.
 function cleanFutureIssues(input) {
@@ -413,7 +459,21 @@ export async function onRequestPost(context) {
         // Data). Refs only (name/itemId/webUrl/bucket) -- the bytes live in
         // SharePoint, NOT in KV. NO $.
         attachments: (src.attachments != null) ? cleanAttachments(src.attachments) : (base.attachments || []),
+        // BETA: drive-time travel entries. Stripped for field_ops sessions (see
+        // the caller which passes isBetaSession). Old records without this field
+        // return [] so backward compat is preserved. No $ -- hours only.
+        // PAYROLL NOTE: confirm OT treatment with OneDigital before go-live.
+        travel: (src.travel != null) ? cleanTravel(src.travel) : (base.travel || []),
       };
+    }
+
+    // BETA: strip the travel array from field_ops sessions. Admin/partner may
+    // submit travel entries; crew silently gets an empty array. This keeps the
+    // server authoritative regardless of what the client sends.
+    const isBetaSession = session && (session.role === 'admin' || session.role === 'partner');
+    // If the caller is not a beta session, zero out any travel they may have sent.
+    if (!isBetaSession && parsed && Array.isArray(parsed.travel)) {
+      parsed = Object.assign({}, parsed, { travel: [] });
     }
 
     if (action === 'create') {

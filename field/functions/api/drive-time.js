@@ -1,0 +1,239 @@
+// Cloudflare Pages Function — POST /api/drive-time
+//
+// Computes a drive-time estimate between two points (home-to-job, job-to-home,
+// or job-to-job) using the Google Maps Routes API. All route computation happens
+// SERVER-SIDE; the API key NEVER reaches the client.
+//
+// BETA GATE:
+//   The KV key `drive_time_beta_v1` controls who can call this endpoint.
+//   - absent / 'admin_partner': only admin and partner sessions are allowed.
+//     field_ops returns 403 (even if they guess the URL).
+//   - 'all': all roles may call it (post-Brad go-live).
+//   The gate is enforced here IN ADDITION to the middleware RBAC gate so the
+//   endpoint fails closed even if the middleware area map changes.
+//
+// RBAC: field_ops area in auth.js (all authenticated roles pass the middleware).
+//       The beta gate narrows it further at runtime.
+//
+// REQUEST BODY:
+//   {
+//     travelType: 'home_to_job' | 'job_to_home' | 'job_to_job',
+//     employeeName: string,      // used to look up home address in KV
+//     toProjectId:  string,      // destination project number (current report project)
+//     fromProjectId: string,     // origin project number (job_to_job only)
+//   }
+//
+// RESPONSE (success):
+//   {
+//     ok: true,
+//     routeMiles: number,       // e.g. 42.3
+//     routeMinutes: number,     // raw Google drive time (no buffer)
+//     bufferMinutes: number,    // 30 for home trips, 0 for job_to_job
+//     totalMinutes: number,     // routeMinutes + bufferMinutes
+//     cached: boolean,
+//   }
+//
+// RESPONSE (fallback):
+//   {
+//     ok: false,
+//     fallback: true,
+//     reason: 'no_api_key' | 'no_home_address' | 'no_job_address' | 'google_error' | 'no_route',
+//   }
+//
+// KV KEYS CONSUMED:
+//   drive_time_beta_v1          — beta gate flag ('admin_partner' | 'all' | absent)
+//   employee_home_addr:{uid}    — home address per employee uid (set by admin screen)
+//   employee_home_addr:name:{employeeName}  — fallback: by name when uid unknown
+//   project_addresses_v1        — JSON {projectId: {address, updatedBy, updatedAt}}
+//                                 admin overrides for project addresses
+
+import { requireArea } from '../lib/auth.js';
+import { fetchRoute }  from '../lib/drive-time-router.js';
+import { FO_PROJECTS } from '../lib/fo-projects-data.js';
+
+const JSON_HEADERS = {
+  'Content-Type': 'application/json',
+  'Cache-Control': 'private, no-store',
+};
+
+function json(body, status = 200) {
+  return new Response(JSON.stringify(body), { status, headers: JSON_HEADERS });
+}
+
+function s(v, cap = 300) {
+  if (v == null) return '';
+  let str = String(v);
+  return str.length > cap ? str.slice(0, cap) : str;
+}
+
+const VALID_TYPES = { home_to_job: 1, job_to_home: 1, job_to_job: 1 };
+
+// Look up the KV beta flag. Returns 'admin_partner' (default) or 'all'.
+async function betaFlag(kv) {
+  if (!kv) return 'admin_partner';
+  try {
+    const v = await kv.get('drive_time_beta_v1');
+    if (v && String(v).trim().toLowerCase() === 'all') return 'all';
+  } catch (e) {
+    // KV unavailable — fail safe to restricted mode
+    console.warn('[drive-time] KV read of beta flag failed:', e && e.message);
+  }
+  return 'admin_partner';
+}
+
+// Look up a project address. Checks the KV override first, then fo-projects-data.js.
+// Returns the address string or null.
+async function projectAddress(projectId, kv) {
+  if (!projectId) return null;
+
+  // 1) KV override
+  if (kv) {
+    try {
+      const raw = await kv.get('project_addresses_v1');
+      if (raw) {
+        const map = JSON.parse(raw);
+        if (map && typeof map === 'object') {
+          const entry = map[String(projectId).trim()];
+          if (entry && entry.address && String(entry.address).trim()) {
+            return String(entry.address).trim();
+          }
+        }
+      }
+    } catch (e) {
+      console.warn('[drive-time] KV project_addresses read failed:', e && e.message);
+    }
+  }
+
+  // 2) Bundled fo-projects-data.js (35 of 37 have addresses per spec)
+  const p = FO_PROJECTS.find(
+    (x) => String(x.number || '').trim().toLowerCase() === String(projectId || '').trim().toLowerCase()
+  );
+  if (p && p.address && String(p.address).trim()) {
+    return String(p.address).trim();
+  }
+
+  return null;
+}
+
+// Look up an employee's home address from KV. Tries uid first, then name.
+// Returns the address string or null.
+async function homeAddress(employeeName, kv) {
+  if (!kv || !employeeName) return null;
+  const name = String(employeeName).trim();
+  try {
+    // Try by name (the admin screen stores by display name key)
+    const raw = await kv.get('employee_home_addr:name:' + name);
+    if (raw) {
+      const entry = JSON.parse(raw);
+      if (entry && entry.address && String(entry.address).trim()) {
+        return String(entry.address).trim();
+      }
+    }
+  } catch (e) {
+    console.warn('[drive-time] KV home address read failed:', e && e.message);
+  }
+  return null;
+}
+
+export async function onRequestPost(context) {
+  const { request, env } = context;
+  const session = context.data && context.data.session;
+
+  // Middleware RBAC gate (field_ops area = admin/partner/business_dev/field_ops).
+  const denied = requireArea(session, 'field_ops');
+  if (denied) return denied;
+
+  const kv = env && env.PF_SCHEDULE;
+
+  // Beta gate: restrict to admin/partner unless flag = 'all'.
+  const flag = await betaFlag(kv);
+  if (flag !== 'all' && session && session.role === 'field_ops') {
+    return json({ status: 'forbidden', message: 'Drive-time beta is not yet enabled for crew.' }, 403);
+  }
+
+  // Parse and validate request body.
+  let body;
+  try {
+    const text = await request.text();
+    if (!text || text.length > 4096) return json({ status: 'error', message: 'Invalid request.' }, 400);
+    body = JSON.parse(text);
+  } catch {
+    return json({ status: 'error', message: 'Invalid JSON.' }, 400);
+  }
+
+  const travelType     = s(body && body.travelType, 50);
+  const employeeName   = s(body && body.employeeName, 300);
+  const toProjectId    = s(body && body.toProjectId, 50);
+  const fromProjectId  = s(body && body.fromProjectId, 50);
+
+  if (!VALID_TYPES[travelType]) {
+    return json({ status: 'error', message: 'travelType must be home_to_job, job_to_home, or job_to_job.' }, 400);
+  }
+  if (!toProjectId) {
+    return json({ status: 'error', message: 'toProjectId is required.' }, 400);
+  }
+
+  const apiKey = (env && env.GOOGLE_MAPS_API_KEY) || null;
+
+  // Resolve addresses based on travel type.
+  let origin, destination;
+
+  if (travelType === 'job_to_job') {
+    if (!fromProjectId) {
+      return json({ status: 'error', message: 'fromProjectId is required for job_to_job.' }, 400);
+    }
+    origin      = await projectAddress(fromProjectId, kv);
+    destination = await projectAddress(toProjectId, kv);
+
+    if (!origin) {
+      return json({ ok: false, fallback: true, reason: 'no_job_address',
+        missingProject: fromProjectId });
+    }
+    if (!destination) {
+      return json({ ok: false, fallback: true, reason: 'no_job_address',
+        missingProject: toProjectId });
+    }
+  } else {
+    // home_to_job or job_to_home: one end is the employee's home address.
+    const jobAddr  = await projectAddress(toProjectId, kv);
+    const homeAddr = await homeAddress(employeeName, kv);
+
+    if (!homeAddr) {
+      return json({ ok: false, fallback: true, reason: 'no_home_address' });
+    }
+    if (!jobAddr) {
+      return json({ ok: false, fallback: true, reason: 'no_job_address',
+        missingProject: toProjectId });
+    }
+
+    if (travelType === 'home_to_job') {
+      origin      = homeAddr;
+      destination = jobAddr;
+    } else {
+      // job_to_home
+      origin      = jobAddr;
+      destination = homeAddr;
+    }
+  }
+
+  // Call the router (Google Maps API + KV cache).
+  const result = await fetchRoute(origin, destination, apiKey, kv);
+
+  if (!result.ok) {
+    // Surface fallback reason; never surface the Google error details.
+    return json({ ok: false, fallback: true, reason: result.reason });
+  }
+
+  // Apply buffer: +30 min for home trips, 0 for job_to_job.
+  const bufferMinutes = (travelType === 'job_to_job') ? 0 : 30;
+  const totalMinutes  = result.routeMinutes + bufferMinutes;
+
+  return json({
+    ok: true,
+    routeMiles:    result.routeMiles,
+    routeMinutes:  result.routeMinutes,
+    bufferMinutes,
+    totalMinutes,
+    cached: result.cached,
+  });
+}

@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Drive-Time Admin - PF Platform</title>
+  <style>
+    :root {
+      --pf-blue:    #2a93c1;
+      --pf-orange:  #f1420b;
+      --pf-green:   #10b981;
+      --pf-gold:    #D4A574;
+      --pf-red:     #ef4444;
+      --pf-bg:      #ffffff;
+      --pf-card:    #f7f9fb;
+      --pf-border:  #e3e8ee;
+      --pf-text:    #0b0f14;
+      --pf-muted:   #5a6b7e;
+    }
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    body { font-family: -apple-system, 'Segoe UI', sans-serif; background: var(--pf-bg); color: var(--pf-text); line-height: 1.7; font-size: .85rem; padding: 1.2rem; min-height: 100vh; }
+    .page-header { margin-bottom: 1.4rem; }
+    .page-label { font-size: .65rem; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; color: var(--pf-orange); margin-bottom: .4rem; }
+    .page-title { font-size: clamp(1.1rem, 2.5vw, 1.5rem); font-weight: 700; color: var(--pf-text); }
+    .page-sub { font-size: .8rem; color: var(--pf-muted); margin-top: .3rem; }
+    .beta-badge { display: inline-block; padding: 2px 8px; border-radius: 999px; background: rgba(241,66,11,.12); color: var(--pf-orange); font-size: .7rem; font-weight: 700; letter-spacing: .08em; vertical-align: middle; margin-left: 6px; }
+
+    /* Cards */
+    .card { background: var(--pf-card); border: 1px solid var(--pf-border); border-radius: 8px; padding: 1rem 1.2rem; margin-bottom: 1.2rem; }
+    .card-title { font-size: .78rem; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--pf-blue); margin-bottom: .8rem; }
+
+    /* Table */
+    .addr-table { width: 100%; border-collapse: collapse; }
+    .addr-table th { text-align: left; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--pf-muted); padding: 6px 8px; border-bottom: 1px solid var(--pf-border); }
+    .addr-table td { padding: 6px 8px; border-bottom: 1px solid var(--pf-border); vertical-align: middle; }
+    .addr-table tr:last-child td { border-bottom: none; }
+    .addr-table td:first-child { font-weight: 600; }
+    .addr-input { width: 100%; border: 1px solid var(--pf-border); border-radius: 5px; padding: 5px 8px; font-size: .82rem; color: var(--pf-text); background: var(--pf-bg); }
+    .addr-input:focus { outline: none; border-color: var(--pf-blue); box-shadow: 0 0 0 2px rgba(42,147,193,.18); }
+    .save-btn { padding: 5px 12px; border-radius: 5px; border: 1px solid var(--pf-blue); background: var(--pf-blue); color: #fff; font-size: .8rem; font-weight: 600; cursor: pointer; white-space: nowrap; }
+    .save-btn:hover { background: #247faa; }
+    .save-btn:disabled { opacity: .55; cursor: not-allowed; }
+    .row-status { font-size: .75rem; min-width: 60px; display: inline-block; }
+    .row-status.ok  { color: var(--pf-green); }
+    .row-status.err { color: var(--pf-red); }
+
+    /* Project overrides */
+    .proj-table { width: 100%; border-collapse: collapse; }
+    .proj-table th { text-align: left; font-size: .72rem; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--pf-muted); padding: 6px 8px; border-bottom: 1px solid var(--pf-border); }
+    .proj-table td { padding: 6px 8px; border-bottom: 1px solid var(--pf-border); vertical-align: middle; }
+    .proj-table tr:last-child td { border-bottom: none; }
+
+    /* Auth / gate notice */
+    #gateNotice { background: rgba(241,66,11,.06); border: 1px solid rgba(241,66,11,.2); border-radius: 8px; padding: .8rem 1rem; font-size: .82rem; color: var(--pf-orange); display: none; margin-bottom: 1rem; }
+
+    /* Nav back */
+    .back-link { font-size: .8rem; color: var(--pf-blue); text-decoration: none; display: inline-block; margin-bottom: .8rem; }
+    .back-link:hover { text-decoration: underline; }
+
+    .msg-box { font-size: .82rem; padding: .6rem .9rem; border-radius: 6px; margin: .6rem 0; display: none; }
+    .msg-box.ok  { background: rgba(16,185,129,.1); border: 1px solid rgba(16,185,129,.3); color: #047857; }
+    .msg-box.err { background: rgba(239,68,68,.1); border: 1px solid rgba(239,68,68,.3); color: #991b1b; }
+    .loading { color: var(--pf-muted); font-style: italic; font-size: .82rem; }
+  </style>
+</head>
+<body>
+
+  <div id="gateNotice">This page is accessible to admin users only. Home addresses are confidential.</div>
+
+  <a href="/index.html" class="back-link">Back to platform</a>
+
+  <div class="page-header">
+    <div class="page-label">Drive-Time Beta</div>
+    <div class="page-title">Address Management <span class="beta-badge">Beta</span></div>
+    <div class="page-sub">Set employee home addresses and project address overrides for drive-time calculations. Home addresses are stored privately and are never shown to field crew. Only computed miles and minutes appear on daily reports.</div>
+  </div>
+
+  <div class="card" id="empCard">
+    <div class="card-title">Employee Home Addresses</div>
+    <div id="empLoading" class="loading">Loading...</div>
+    <div id="empTableWrap" style="display:none">
+      <table class="addr-table" id="empTable">
+        <thead><tr><th>Employee</th><th>Home Address</th><th></th><th></th></tr></thead>
+        <tbody id="empBody"></tbody>
+      </table>
+    </div>
+    <div id="empMsg" class="msg-box"></div>
+  </div>
+
+  <div class="card" id="projCard">
+    <div class="card-title">Project Address Overrides</div>
+    <div class="page-sub" style="margin-bottom:.7rem">Most projects already have addresses in the system. Use overrides to fix gaps or correct outdated addresses.</div>
+    <div id="projLoading" class="loading">Loading...</div>
+    <div id="projTableWrap" style="display:none">
+      <table class="proj-table" id="projTable">
+        <thead><tr><th>Project</th><th>Override Address (blank = use default)</th><th></th><th></th></tr></thead>
+        <tbody id="projBody"></tbody>
+      </table>
+    </div>
+    <div id="projMsg" class="msg-box"></div>
+    <div style="margin-top:.8rem">
+      <button type="button" class="save-btn" id="addProjRow">+ Add Project Override</button>
+    </div>
+  </div>
+
+  <script>
+    'use strict';
+
+    // All text inserted into DOM goes through esc() to prevent XSS.
+    function esc(v) {
+      return String(v == null ? '' : v)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+    }
+
+    // Show a temporary status message in an element.
+    function showMsg(el, text, type, ms) {
+      el.textContent = text;
+      el.className = 'msg-box ' + type;
+      el.style.display = 'block';
+      if (ms) setTimeout(() => { el.style.display = 'none'; }, ms);
+    }
+
+    // -------------------------------------------------------------------------
+    // Auth: redirect to login if not admin
+    // -------------------------------------------------------------------------
+    async function checkAuth() {
+      try {
+        const r = await fetch('/api/me', { credentials: 'same-origin' });
+        if (!r.ok) { window.location.href = '/login.html?next=' + encodeURIComponent(location.pathname); return false; }
+        const d = await r.json();
+        if (!d || d.role !== 'admin') {
+          document.getElementById('gateNotice').style.display = 'block';
+          document.getElementById('empCard').style.display = 'none';
+          document.getElementById('projCard').style.display = 'none';
+          return false;
+        }
+        return true;
+      } catch (e) {
+        window.location.href = '/login.html';
+        return false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Employee home addresses
+    // -------------------------------------------------------------------------
+    let empData = [];
+
+    async function loadEmployees() {
+      document.getElementById('empLoading').style.display = '';
+      document.getElementById('empTableWrap').style.display = 'none';
+      try {
+        const r = await fetch('/api/employee-addresses', { credentials: 'same-origin' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.message || 'Error');
+        empData = d.employees || [];
+        renderEmpTable();
+      } catch (e) {
+        document.getElementById('empLoading').textContent = 'Failed to load employees: ' + esc(e.message);
+      }
+    }
+
+    function renderEmpTable() {
+      const tbody = document.getElementById('empBody');
+      if (!empData.length) {
+        document.getElementById('empLoading').textContent = 'No employees found in D1.';
+        return;
+      }
+      tbody.innerHTML = empData.map((emp, i) => {
+        return '<tr id="er-' + i + '">'
+          + '<td>' + esc(emp.name) + '</td>'
+          + '<td><input type="text" class="addr-input" id="ei-' + i + '" value="' + esc(emp.address || '') + '" placeholder="123 Main St, Fort Wayne IN 46802" maxlength="400"></td>'
+          + '<td><button class="save-btn" data-ei="' + i + '" onclick="saveEmp(' + i + ')">Save</button></td>'
+          + '<td><span class="row-status" id="es-' + i + '"></span></td>'
+          + '</tr>';
+      }).join('');
+      document.getElementById('empLoading').style.display = 'none';
+      document.getElementById('empTableWrap').style.display = '';
+    }
+
+    async function saveEmp(i) {
+      const emp = empData[i];
+      if (!emp) return;
+      const address = document.getElementById('ei-' + i).value.trim();
+      const btn = document.querySelector('[data-ei="' + i + '"]');
+      const status = document.getElementById('es-' + i);
+      btn.disabled = true;
+      status.className = 'row-status';
+      status.textContent = 'Saving...';
+      try {
+        const r = await fetch('/api/employee-addresses', {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name: emp.name, address }),
+        });
+        const d = await r.json();
+        if (!r.ok || !d.ok) throw new Error(d.message || 'HTTP ' + r.status);
+        emp.address = address;
+        status.className = 'row-status ok';
+        status.textContent = address ? 'Saved' : 'Cleared';
+        setTimeout(() => { status.textContent = ''; }, 3000);
+      } catch (e) {
+        status.className = 'row-status err';
+        status.textContent = 'Failed';
+        showMsg(document.getElementById('empMsg'), 'Save failed: ' + esc(e.message), 'err', 5000);
+      } finally {
+        btn.disabled = false;
+      }
+    }
+
+    // -------------------------------------------------------------------------
+    // Project address overrides
+    // -------------------------------------------------------------------------
+    let projOverrides = {};  // { projectId: { address, updatedBy, updatedAt } }
+    let projRows = [];       // [ { projectId, address } ] — rendered table rows
+
+    async function loadProjects() {
+      document.getElementById('projLoading').style.display = '';
+      document.getElementById('projTableWrap').style.display = 'none';
+      try {
+        const r = await fetch('/api/project-addresses', { credentials: 'same-origin' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        const d = await r.json();
+        if (!d.ok) throw new Error(d.message || 'Error');
+        projOverrides = d.overrides || {};
+        projRows = Object.entries(projOverrides).map(([pid, v]) => ({ projectId: pid, address: v.address || '' }));
+        renderProjTable();
+      } catch (e) {
+        document.getElementById('projLoading').textContent = 'Failed to load overrides: ' + esc(e.message);
+      }
+    }
+
+    function renderProjTable() {
+      const tbody = document.getElementById('projBody');
+      tbody.innerHTML = projRows.map((row, i) => {
+        return '<tr id="pr-' + i + '">'
+          + '<td><input type="text" class="addr-input" id="pi-' + i + '" value="' + esc(row.projectId) + '" placeholder="26-001" maxlength="50" style="max-width:120px"></td>'
+          + '<td><input type="text" class="addr-input" id="pa-' + i + '" value="' + esc(row.address) + '" placeholder="1200 Granary Dr, Fort Wayne IN 46801" maxlength="400"></td>'
+          + '<td><button class="save-btn" onclick="saveProj(' + i + ')">Save</button></td>'
+          + '<td><span class="row-status" id="ps-' + i + '"></span></td>'
+          + '</tr>';
+      }).join('');
+      document.getElementById('projLoading').style.display = 'none';
+      document.getElementById('projTableWrap').style.display = '';
+    }
+
+    async function saveProj(i) {
+      const projectId = document.getElementById('pi-' + i).value.trim();
+      const address   = document.getElementById('pa-' + i).value.trim();
+      const status    = document.getElementById('ps-' + i);
+      if (!projectId) { status.className = 'row-status err'; status.textContent = 'Need project ID'; return; }
+      status.className = 'row-status';
+      status.textContent = 'Saving...';
+      try {
+        const r = await fetch('/api/project-addresses', {
+          method: 'PATCH', credentials: 'same-origin',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projectId, address }),
+        });
+        const d = await r.json();
+        if (!r.ok || !d.ok) throw new Error(d.message || 'HTTP ' + r.status);
+        if (projRows[i]) { projRows[i].projectId = projectId; projRows[i].address = address; }
+        status.className = 'row-status ok';
+        status.textContent = address ? 'Saved' : 'Cleared';
+        setTimeout(() => { status.textContent = ''; }, 3000);
+      } catch (e) {
+        status.className = 'row-status err';
+        status.textContent = 'Failed';
+        showMsg(document.getElementById('projMsg'), 'Save failed: ' + esc(e.message), 'err', 5000);
+      }
+    }
+
+    document.getElementById('addProjRow').addEventListener('click', () => {
+      projRows.push({ projectId: '', address: '' });
+      renderProjTable();
+      // Focus the new row's project id field
+      const idx = projRows.length - 1;
+      const el = document.getElementById('pi-' + idx);
+      if (el) el.focus();
+    });
+
+    // -------------------------------------------------------------------------
+    // Init
+    // -------------------------------------------------------------------------
+    (async () => {
+      const ok = await checkAuth();
+      if (!ok) return;
+      await Promise.all([loadEmployees(), loadProjects()]);
+    })();
+  </script>
+</body>
+</html>

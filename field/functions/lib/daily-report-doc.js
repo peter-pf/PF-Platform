@@ -158,6 +158,34 @@ export function renderDailyReportPdf(rec) {
     if (obsPhotos.length) doc.embedPhotos(obsPhotos);
   }
 
+  // ---- travel (drive-time beta) ----
+  // Only rendered when the submitted record contains a non-empty travel array.
+  // During beta only admin/partner can submit with travel, so only their reports
+  // generate this section. Old records (no travel field) silently skip it.
+  // PAYROLL NOTE: OT treatment confirmed as weekly-40 basis (Brad 2026-12-02).
+  const travelEntries = Array.isArray(rec.travel) ? rec.travel.filter((t) => t && t.employeeName) : [];
+  if (travelEntries.length) {
+    const typeLabel = { home_to_job: 'Home to Job', job_to_home: 'Job to Home', job_to_job: 'Job to Job' };
+    doc.heading('Travel (Beta)');
+    for (const t of travelEntries) {
+      const tl = typeLabel[t.type] || t.type || '-';
+      const milesStr = t.routeMiles != null ? `${t.routeMiles} mi` : '?';
+      const rawMin   = t.routeMinutes != null ? t.routeMinutes : 0;
+      const bufMin   = t.bufferMinutes != null ? t.bufferMinutes : 0;
+      const totMin   = t.totalMinutes  != null ? t.totalMinutes  : rawMin + bufMin;
+      const totH     = Math.floor(totMin / 60);
+      const totM     = totMin % 60;
+      const totLabel = `${totH > 0 ? totH + 'h ' : ''}${totM}m`;
+      const manualFlag = t.manual ? ' [manual entry]' : '';
+      const noteStr    = t.note ? `  Note: ${t.note}` : '';
+      doc.table([{
+        label: `${t.employeeName} - ${tl}`,
+        value: `${milesStr} / ${totLabel}${manualFlag}`,
+      }], { valueW: 180 });
+      if (noteStr) doc.text(noteStr, { size: 9 });
+    }
+  }
+
   // ---- safety ----
   doc.heading('Safety');
   doc.text(rec.safety && rec.safety.trim() ? rec.safety : 'None reported.', { size: 10 });
@@ -324,6 +352,20 @@ export function buildEmailBody(rec) {
     }
   }
   if (rec.safety && rec.safety.trim()) lines.push(`Safety: ${rec.safety.trim().slice(0, 200)}`);
+  // Travel (drive-time beta) — only included when the record has travel entries.
+  const emailTravel = Array.isArray(rec.travel) ? rec.travel.filter((t) => t && t.employeeName) : [];
+  if (emailTravel.length) {
+    const typeLabel = { home_to_job: 'Home to Job', job_to_home: 'Job to Home', job_to_job: 'Job to Job' };
+    lines.push('Travel (beta):');
+    for (const t of emailTravel) {
+      const tl = typeLabel[t.type] || t.type || '-';
+      const totMin = t.totalMinutes != null ? t.totalMinutes : ((t.routeMinutes || 0) + (t.bufferMinutes || 0));
+      const totH   = Math.floor(totMin / 60);
+      const totM   = totMin % 60;
+      const dur    = `${totH > 0 ? totH + 'h ' : ''}${totM}m`;
+      lines.push(`  - ${t.employeeName}: ${tl} - ${t.routeMiles != null ? t.routeMiles + ' mi' : '?'}, ${dur}${t.manual ? ' [manual]' : ''}`);
+    }
+  }
   lines.push('');
   lines.push('The full report is attached as a PDF. This is an automated message from the PF Platform.');
   return lines.join('\n');
