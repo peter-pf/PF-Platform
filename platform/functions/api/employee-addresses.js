@@ -18,13 +18,14 @@
 // RBAC: user_admin area (admin ONLY). Fails closed for any non-admin role.
 //
 // GET  /api/employee-addresses
-//   Returns { ok: true, employees: [ { name, address } ] }
-//   Reads user list from D1 and merges stored home addresses.
-//   Address is ONLY returned to admin.
+//   Returns { ok: true, employees: [ { name, address, hourly } ] }
+//   Reads user list from D1 and merges stored home addresses + pay type.
+//   Both address and hourly flag are ONLY returned to admin.
 //
 // PATCH /api/employee-addresses
-//   Body: { name: string, address: string }
-//   Stores or updates the home address for the named employee.
+//   Body: { name: string, address: string, hourly?: boolean }
+//   Stores or updates the home address and pay-type flag for the named employee.
+//   hourly defaults to true when omitted. Set hourly:false for salaried employees.
 //   Returns { ok: true }.
 
 import { requireArea } from '../lib/auth.js';
@@ -73,18 +74,20 @@ export async function onRequestGet(context) {
   for (const u of users) {
     if (!u.name) continue;
     let address = '';
+    let hourly  = true;  // default: hourly employee
     if (kv) {
       try {
         const raw = await kv.get('employee_home_addr:name:' + u.name);
         if (raw) {
           const entry = JSON.parse(raw);
           if (entry && entry.address) address = String(entry.address).trim();
+          if (entry && entry.hourly === false) hourly = false;
         }
       } catch (e) {
-        // Non-fatal: address stays blank for this employee
+        // Non-fatal: address/hourly stays at defaults for this employee
       }
     }
-    employees.push({ name: u.name, email: u.email, address });
+    employees.push({ name: u.name, email: u.email, address, hourly });
   }
 
   return json({ ok: true, employees });
@@ -113,6 +116,8 @@ export async function onRequestPatch(context) {
 
   const name    = s(body && body.name, 300).trim();
   const address = s(body && body.address, 500).trim();
+  // hourly: defaults to true when omitted. Only false when explicitly set to false.
+  const hourly  = (body && body.hourly === false) ? false : true;
 
   if (!name) {
     return json({ status: 'error', message: 'name is required.' }, 400);
@@ -121,12 +126,29 @@ export async function onRequestPatch(context) {
   const who    = (session && (session.uid || session.name)) || 'admin';
   const nowIso = new Date().toISOString();
 
-  if (!address) {
-    // Empty address = delete the key
+  if (!address && hourly === true) {
+    // Empty address AND default hourly = effectively clearing the entry.
+    // If there was a salaried flag on this employee and admin is clearing address,
+    // keep the hourly flag rather than deleting the key so salaried info isn't lost.
     try {
+      const existing = kv ? await kv.get('employee_home_addr:name:' + name) : null;
+      if (existing) {
+        const parsed = JSON.parse(existing);
+        if (parsed && parsed.hourly === false) {
+          // Keep the salaried flag but clear the address
+          await kv.put('employee_home_addr:name:' + name, JSON.stringify({
+            address:   '',
+            hourly:    false,
+            updatedBy: who,
+            updatedAt: nowIso,
+          }));
+          return json({ ok: true, cleared: true });
+        }
+      }
+      // No existing entry or not salaried: safe to delete
       await kv.delete('employee_home_addr:name:' + name);
     } catch (e) {
-      console.error('[employee-addresses PATCH] KV delete failed:', e && e.message);
+      console.error('[employee-addresses PATCH] KV delete/clear failed:', e && e.message);
       return json({ status: 'error', message: 'Failed to remove address.' }, 500);
     }
     return json({ ok: true, deleted: true });
@@ -135,8 +157,9 @@ export async function onRequestPatch(context) {
   try {
     await kv.put('employee_home_addr:name:' + name, JSON.stringify({
       address,
-      updatedBy:  who,
-      updatedAt:  nowIso,
+      hourly,
+      updatedBy: who,
+      updatedAt: nowIso,
     }));
   } catch (e) {
     console.error('[employee-addresses PATCH] KV write failed:', e && e.message);

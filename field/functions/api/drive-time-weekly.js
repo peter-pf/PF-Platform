@@ -3,20 +3,29 @@
 // DRIVE-TIME BETA: Per-employee weekly OT summary for owners.
 // Visible to admin/partner ONLY. field_ops never sees this endpoint.
 //
-// BACKGROUND (Brad 2026-12-02):
-//   Drive time counts toward the OT threshold as described in DRIVE-TIME-POLICY-DRAFT.md.
-//   The LIVE daily OT engine (timesheet-rollup.mjs) uses a daily-8h rule — DO NOT touch it.
-//   This endpoint is a SEPARATE beta-only computed view: given a list of daily report
-//   records, it sums onsite hours + drive time per employee per week, flagging any
-//   employee whose weekly total exceeds 40h. Owners use this to review payroll impact
-//   before full go-live.
+// OT RULES (Brad 2026-12-03 — see drive-time-ot.js for authoritative algorithm):
+//   - Onsite hours over 8/day → daily OT at 1.5x.
+//   - Drive time is straight time, does NOT count toward daily 8h.
+//   - Weekly threshold: once straight-time hours (onsite ≤8/day + all drive)
+//     reach 40 in a PF week (Sunday–Saturday), further hours are OT.
+//   - No double-count: daily onsite OT hours excluded from weekly 40h accumulator.
+//   - Hourly only. Salaried employees (hourly=false in KV) are excluded.
+//
+// PAY-TYPE FLAG:
+//   Stored alongside home address in KV key `employee_home_addr:name:{name}`:
+//     { address, hourly: true|false, updatedBy, updatedAt }
+//   Default: hourly = true (assumed hourly if no KV entry exists).
+//   Admin sets it via GET/PATCH /api/employee-addresses on the platform side.
 //
 // REQUEST BODY:
 //   {
-//     reports: [ { date, crew: [...], travel: [...] }, ... ]
-//     // date: ISO date string "YYYY-MM-DD"
-//     // crew[i]: { name, hours }  — onsite hours from the daily report
-//     // travel[i]: { employeeName, totalMinutes }  — computed drive time
+//     reports: [
+//       {
+//         date:   "YYYY-MM-DD",
+//         crew:   [ { name: string, hours: number } ],      // onsite hours
+//         travel: [ { employeeName: string, totalMinutes: number } ] // drive time
+//       }, ...
+//     ]
 //   }
 //
 // RESPONSE:
@@ -24,29 +33,32 @@
 //     ok: true,
 //     weeks: [
 //       {
-//         weekKey: "2026-W48",         // ISO week key
-//         startDate: "2026-11-23",     // Monday of the week (MM/DD/YYYY)
-//         endDate:   "2026-11-29",     // Sunday of the week (MM/DD/YYYY)
+//         weekKey:   "2026-11-22",          // ISO date of Sunday that starts the week
+//         startDate: "11/22/2026",          // Sunday (MM/DD/YYYY)
+//         endDate:   "11/28/2026",          // Saturday (MM/DD/YYYY)
 //         employees: [
 //           {
-//             name: "Tim Miller",
-//             onsiteHours: 40.0,
-//             driveHours: 1.5,
-//             totalHours: 41.5,
-//             overThreshold: true,     // totalHours > 40
-//             otHours: 1.5,            // max(0, totalHours - 40)
+//             name:           "Tim Miller",
+//             hourly:         true,
+//             onsiteStraight: 40.0,   // onsite hours at straight time
+//             onsiteDailyOt:  0.0,    // onsite hours over 8/day (daily OT)
+//             driveStraight:  0.0,    // drive hours at straight time
+//             weeklyFortyOt:  2.0,    // hours over 40 weekly threshold
+//             totalStraight:  40.0,
+//             totalOt:        2.0,
+//             totalHours:     42.0,
 //           },
 //           ...
 //         ]
-//       },
-//       ...
+//       }, ...
 //     ]
 //   }
 //
-// RBAC: field_ops area in middleware; requireArea('field_ops') in handler.
-//       Beta gate: admin/partner only (drive_time_beta_v1 key).
+// RBAC: field_ops area in auth.js middleware; in-handler beta gate restricts
+// further to admin/partner only.
 
 import { requireArea } from '../lib/auth.js';
+import { weekBounds, computeWeeklyOt } from '../lib/drive-time-ot.js';
 
 const JSON_HEADERS = {
   'Content-Type': 'application/json',
@@ -60,59 +72,54 @@ function json(body, status = 200) {
 // Format ISO date as MM/DD/YYYY for display.
 function fmtDate(iso) {
   if (!iso) return '';
-  const [y, m, d] = String(iso).split('-');
-  if (!y || !m || !d) return iso;
-  return `${m}/${d}/${y}`;
+  const p = String(iso).split('-');
+  return p.length === 3 ? `${p[1]}/${p[2]}/${p[0]}` : iso;
 }
 
-// Compute ISO week key (YYYY-Www) and week bounds (Monday..Sunday) for an ISO date.
-function weekInfo(isoDate) {
-  const d = new Date(isoDate + 'T12:00:00Z');
-  if (isNaN(d.getTime())) return null;
-  // Find Monday of the week (day 0 = Sun, 1 = Mon, ..., 6 = Sat)
-  const dow = d.getUTCDay(); // 0 = Sunday
-  const monday = new Date(d);
-  monday.setUTCDate(d.getUTCDate() - ((dow + 6) % 7));
-  const sunday = new Date(monday);
-  sunday.setUTCDate(monday.getUTCDate() + 6);
-  // ISO week number
-  const startOfYear = new Date(Date.UTC(monday.getUTCFullYear(), 0, 1));
-  const weekNum = Math.ceil(((monday - startOfYear) / 86400000 + startOfYear.getUTCDay() + 1) / 7);
-  const weekKey = `${monday.getUTCFullYear()}-W${String(weekNum).padStart(2, '0')}`;
-  return {
-    weekKey,
-    startDate: monday.toISOString().slice(0, 10),
-    endDate:   sunday.toISOString().slice(0, 10),
-  };
+// Look up an employee's hourly flag and address entry from KV.
+// Returns true (hourly) unless the KV entry explicitly sets hourly: false.
+// Default is true — when no KV entry exists the employee is assumed hourly.
+async function isHourly(name, kv) {
+  if (!kv || !name) return true;  // default: hourly
+  try {
+    const raw = await kv.get('employee_home_addr:name:' + String(name).trim());
+    if (raw) {
+      const entry = JSON.parse(raw);
+      if (entry && entry.hourly === false) return false;
+    }
+  } catch (e) {
+    console.warn('[drive-time-weekly] KV hourly lookup failed:', e && e.message);
+  }
+  return true;  // default hourly
 }
 
 export async function onRequestPost(context) {
   const { request, env } = context;
   const session = context.data && context.data.session;
 
-  // Auth gate: requireArea returns 403 for non-field_ops roles.
+  // Middleware RBAC gate
   const denied = requireArea(session, 'field_ops');
   if (denied) return denied;
 
-  // Beta gate: admin/partner only.
-  const kv   = env && env.PF_SCHEDULE;
-  let flag   = 'admin_partner';
+  // Beta gate + owner-only restriction (admin/partner)
+  const kv  = env && env.PF_SCHEDULE;
+  let flag  = 'admin_partner';
   if (kv) {
     try {
       const v = await kv.get('drive_time_beta_v1');
       if (v && String(v).trim().toLowerCase() === 'all') flag = 'all';
     } catch (e) {
-      console.warn('[drive-time-weekly] KV read failed:', e && e.message);
+      console.warn('[drive-time-weekly] KV flag read failed:', e && e.message);
     }
   }
   if (flag !== 'all' && session && session.role === 'field_ops') {
-    return json({ status: 'forbidden', message: 'Drive-time weekly summary is not available yet.' }, 403);
+    return json({ status: 'forbidden', message: 'Drive-time weekly summary not available yet.' }, 403);
   }
-  // Also restrict to admin/partner regardless of KV flag: this is an owner-only view.
   if (session && session.role !== 'admin' && session.role !== 'partner') {
     return json({ status: 'forbidden', message: 'Weekly summary is visible to owners only.' }, 403);
   }
 
+  // Parse body
   let body;
   try {
     const text = await request.text();
@@ -124,56 +131,105 @@ export async function onRequestPost(context) {
 
   const reports = Array.isArray(body && body.reports) ? body.reports : [];
 
-  // { weekKey -> { weekKey, startDate, endDate, employees: { name -> {onsiteHours, driveMinutes} } } }
+  // ---------------------------------------------------------------------------
+  // Build per-week, per-employee, per-day buckets.
+  //
+  // Structure:
+  //   weekMap[weekKey] = {
+  //     weekKey, startDate, endDate,
+  //     empDays: { employeeName: { [isoDate]: { onsiteHours, driveHours } } }
+  //   }
+  // ---------------------------------------------------------------------------
   const weekMap = {};
 
   for (const rep of reports) {
     if (!rep || typeof rep !== 'object') continue;
     const isoDate = String(rep.date || '').trim();
-    if (!isoDate) continue;
-    const wi = weekInfo(isoDate);
-    if (!wi) continue;
+    if (!isoDate || !/^\d{4}-\d{2}-\d{2}$/.test(isoDate)) continue;
 
-    if (!weekMap[wi.weekKey]) {
-      weekMap[wi.weekKey] = { weekKey: wi.weekKey, startDate: wi.startDate, endDate: wi.endDate, emp: {} };
+    const wb = weekBounds(isoDate);
+    if (!wb) continue;
+
+    if (!weekMap[wb.weekKey]) {
+      weekMap[wb.weekKey] = { weekKey: wb.weekKey, startDate: wb.startDate, endDate: wb.endDate, empDays: {} };
     }
-    const week = weekMap[wi.weekKey];
+    const week = weekMap[wb.weekKey];
 
-    // Add onsite hours from crew array
+    // Accrue onsite hours for each crew member
     const crew = Array.isArray(rep.crew) ? rep.crew : [];
     for (const c of crew) {
       if (!c || !c.name) continue;
       const name = String(c.name).trim();
       if (!name) continue;
       const h = typeof c.hours === 'number' && c.hours >= 0 ? c.hours : 0;
-      if (!week.emp[name]) week.emp[name] = { onsiteHours: 0, driveMinutes: 0 };
-      week.emp[name].onsiteHours += h;
+      if (!week.empDays[name]) week.empDays[name] = {};
+      if (!week.empDays[name][isoDate]) week.empDays[name][isoDate] = { onsiteHours: 0, driveHours: 0 };
+      week.empDays[name][isoDate].onsiteHours += h;
     }
 
-    // Add drive time from travel array (only entries with totalMinutes)
+    // Accrue drive hours (totalMinutes → hours) for each travel entry
     const travel = Array.isArray(rep.travel) ? rep.travel : [];
     for (const t of travel) {
       if (!t || !t.employeeName) continue;
       const name = String(t.employeeName).trim();
       if (!name) continue;
       const mins = typeof t.totalMinutes === 'number' && t.totalMinutes >= 0 ? t.totalMinutes : 0;
-      if (!week.emp[name]) week.emp[name] = { onsiteHours: 0, driveMinutes: 0 };
-      week.emp[name].driveMinutes += mins;
+      const hrs  = mins / 60;
+      if (!week.empDays[name]) week.empDays[name] = {};
+      if (!week.empDays[name][isoDate]) week.empDays[name][isoDate] = { onsiteHours: 0, driveHours: 0 };
+      week.empDays[name][isoDate].driveHours += hrs;
     }
   }
 
-  // Compile output — sort by weekKey, then by name.
-  const OT_THRESHOLD = 40;
-  const weeks = Object.values(weekMap).sort((a, b) => a.weekKey.localeCompare(b.weekKey)).map((w) => {
-    const employees = Object.entries(w.emp).sort(([a], [b]) => a.localeCompare(b)).map(([name, { onsiteHours, driveMinutes }]) => {
-      const driveHours   = Math.round((driveMinutes / 60) * 100) / 100;
-      const totalHours   = Math.round((onsiteHours + driveHours) * 100) / 100;
-      const overThreshold = totalHours > OT_THRESHOLD;
-      const otHours      = overThreshold ? Math.round((totalHours - OT_THRESHOLD) * 100) / 100 : 0;
-      return { name, onsiteHours: Math.round(onsiteHours * 100) / 100, driveHours, totalHours, overThreshold, otHours };
+  // ---------------------------------------------------------------------------
+  // Build the response weeks, applying the OT algorithm per employee.
+  // Skip salaried employees (hourly=false in KV). Parallel KV lookups per week.
+  // ---------------------------------------------------------------------------
+  const sortedWeekKeys = Object.keys(weekMap).sort();
+  const weeks = [];
+
+  for (const wk of sortedWeekKeys) {
+    const w = weekMap[wk];
+    const empNames = Object.keys(w.empDays).sort();
+
+    // Parallel KV lookups for all employees in this week
+    const hourlyFlags = await Promise.all(empNames.map((name) => isHourly(name, kv)));
+
+    const employees = [];
+    for (let i = 0; i < empNames.length; i++) {
+      const name    = empNames[i];
+      const hourly  = hourlyFlags[i];
+      if (!hourly) continue;  // skip salaried employees
+
+      // Build sorted day list for the OT algorithm
+      const dayList = Object.keys(w.empDays[name]).sort().map((d) => ({
+        date:        d,
+        onsiteHours: w.empDays[name][d].onsiteHours,
+        driveHours:  w.empDays[name][d].driveHours,
+      }));
+
+      const ot = computeWeeklyOt(dayList);
+
+      employees.push({
+        name,
+        hourly,
+        onsiteStraight: ot.onsiteStraight,
+        onsiteDailyOt:  ot.onsiteDailyOt,
+        driveStraight:  ot.driveStraight,
+        weeklyFortyOt:  ot.weeklyFortyOt,
+        totalStraight:  ot.totalStraight,
+        totalOt:        ot.totalOt,
+        totalHours:     ot.totalHours,
+      });
+    }
+
+    weeks.push({
+      weekKey:   w.weekKey,
+      startDate: fmtDate(w.startDate),  // MM/DD/YYYY
+      endDate:   fmtDate(w.endDate),
+      employees,
     });
-    return { weekKey: w.weekKey, startDate: fmtDate(w.startDate), endDate: fmtDate(w.endDate), employees };
-  });
+  }
 
   return json({ ok: true, weeks });
 }

@@ -80,7 +80,7 @@
     <div id="empLoading" class="loading">Loading...</div>
     <div id="empTableWrap" style="display:none">
       <table class="addr-table" id="empTable">
-        <thead><tr><th>Employee</th><th>Home Address</th><th></th><th></th></tr></thead>
+        <thead><tr><th>Employee</th><th>Home Address</th><th style="white-space:nowrap">Hourly Pay</th><th></th><th></th></tr></thead>
         <tbody id="empBody"></tbody>
       </table>
     </div>
@@ -169,9 +169,11 @@
         return;
       }
       tbody.innerHTML = empData.map((emp, i) => {
-        return '<tr id="er-' + i + '">'
+        var checked = (emp.hourly !== false) ? ' checked' : '';
+      return '<tr id="er-' + i + '">'
           + '<td>' + esc(emp.name) + '</td>'
           + '<td><input type="text" class="addr-input" id="ei-' + i + '" value="' + esc(emp.address || '') + '" placeholder="123 Main St, Fort Wayne IN 46802" maxlength="400"></td>'
+          + '<td style="text-align:center"><input type="checkbox" id="eh-' + i + '"' + checked + ' title="Hourly employee (uncheck for salaried; salaried employees are excluded from OT reports)"></td>'
           + '<td><button class="save-btn" data-ei="' + i + '" onclick="saveEmp(' + i + ')">Save</button></td>'
           + '<td><span class="row-status" id="es-' + i + '"></span></td>'
           + '</tr>';
@@ -184,6 +186,8 @@
       const emp = empData[i];
       if (!emp) return;
       const address = document.getElementById('ei-' + i).value.trim();
+      const hourlyEl = document.getElementById('eh-' + i);
+      const hourly   = hourlyEl ? hourlyEl.checked : true;
       const btn = document.querySelector('[data-ei="' + i + '"]');
       const status = document.getElementById('es-' + i);
       btn.disabled = true;
@@ -193,11 +197,12 @@
         const r = await fetch('/api/employee-addresses', {
           method: 'PATCH', credentials: 'same-origin',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name: emp.name, address }),
+          body: JSON.stringify({ name: emp.name, address, hourly }),
         });
         const d = await r.json();
         if (!r.ok || !d.ok) throw new Error(d.message || 'HTTP ' + r.status);
         emp.address = address;
+        emp.hourly  = hourly;
         status.className = 'row-status ok';
         status.textContent = address ? 'Saved' : 'Cleared';
         setTimeout(() => { status.textContent = ''; }, 3000);
