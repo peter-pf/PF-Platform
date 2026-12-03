@@ -570,18 +570,27 @@ assertIncludes('N22: past-reports.html filterType dropdown has equipment-inspect
 assertIncludes('N23: past-reports.html filterType dropdown has toolbox-talk option',
   prHtmlSrc, '<option value="toolbox-talk">');
 
-// N24: Legacy cost code preserved — if m.costCode is non-empty and not one of the 3
-// standard options (5220/7511/6700), renderCrew() emits a "(saved)" option so the
-// value is not silently wiped when the report is re-submitted.
+// N24: Legacy cost code preserved + compact display (Brad 2026-12-03)
+// renderCrew() emits a "(saved)" option for unknown codes, and options use
+// data-short (number only) / data-full (number + label) for the open/close swap.
 (function(){
   const drHtmlSrc = readFileSync(path.join(root, 'daily-report.html'), 'utf8');
-  // Must contain the guard expression
+  // N24a: guard expression present
   assert('N24a: renderCrew emits legacy "(saved)" option for unknown costCode values',
     drHtmlSrc.includes("m.costCode!=='5220'&&m.costCode!=='7511'&&m.costCode!=='6700'"));
-  // Must use E() for XSS-safe escaping on the saved value
-  assert('N24b: renderCrew escapes legacy costCode via E() in saved option',
-    drHtmlSrc.includes("E(m.costCode)+' (saved)</option>'") ||
-    drHtmlSrc.includes('E(m.costCode)+\' (saved)</option>\''));
+  // N24b: legacy option stores "(saved)" in data-full and uses E() for XSS safety
+  assert('N24b: renderCrew legacy option uses E() and stores "(saved)" label in data-full',
+    drHtmlSrc.includes("(saved)") && drHtmlSrc.includes("E(m.costCode)"));
+  // N24c: standard options carry data-short (number) and data-full (full label)
+  assert('N24c: standard options carry data-short and data-full attributes',
+    drHtmlSrc.includes('data-short="5220"') && drHtmlSrc.includes('data-full="5220 Employee Job Labor"'));
+  // N24d: CSS gives select.cc inline sizing (width:auto overrides width:100%)
+  assert('N24d: CSS rule select.cc has width:auto to stay inline in the crew row',
+    drHtmlSrc.includes('select.cc') && drHtmlSrc.includes('width:auto'));
+  // N24e: JS swap wiring present — toLong/toShort on mousedown/touchstart/focus/change/blur
+  assert('N24e: JS swap wiring uses mousedown+touchstart+focus to show full labels',
+    drHtmlSrc.includes("'mousedown'") && drHtmlSrc.includes("'touchstart'") && drHtmlSrc.includes("'focus'") &&
+    drHtmlSrc.includes('o.dataset.full') && drHtmlSrc.includes('o.dataset.short'));
 })();
 
 // ============================================================

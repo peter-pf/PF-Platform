@@ -50,6 +50,9 @@
   #mod-daily-reports .dr-row .dr-regot strong{color:var(--text-2);font-weight:600;}
   #mod-daily-reports .dr-row .dr-regot .dr-ot{color:var(--amber);}
   #mod-daily-reports .dr-row input.cc{flex:1 1 120px;min-width:110px;}
+  /* Cost-code SELECT must sit inline like the old free-text input.
+     width:auto overrides the global select{width:100%} that would force it onto its own line. */
+  #mod-daily-reports .dr-row select.cc{flex:1 1 120px;min-width:110px;width:auto;max-width:160px;}
   #mod-daily-reports .dr-row input.item{flex:2 1 auto;}
   #mod-daily-reports .dr-row input.desc{flex:2 1 auto;}
   #mod-daily-reports .dr-row .dr-cat{flex:0 0 140px;font-size:12px;color:var(--text-2);}
@@ -1113,16 +1116,20 @@ try {
         +'<span class="dr-regot" data-regot="'+i+'" title="Daily split: Regular = first 8h, Overtime = hours over 8.">'
         +'Reg <strong class="dr-reg">'+drNum(sp.reg)+'</strong> / OT <strong class="dr-ot">'+drNum(sp.ot)+'</strong>'
         +'</span>'
+        // Cost-code select: closed state shows only the 4-digit number ("5220").
+        // When opened the full label is swapped in via JS (see wireCostCodeSwap below).
+        // data-short = number only; data-full = number + name (swapped in on open).
+        // Legacy saved option: data-short = raw value; data-full = raw value + " (saved)".
         +'<select class="cc dr-cc-sel" data-ci="'+i+'" aria-label="Cost code for crew member '+i+'">'
-        +'<option value="">Cost code…</option>'
-        // Legacy: if a saved code is not in the current 3-option set, preserve it as a
-        // "(saved)" entry so it stays visible and isn't silently wiped on the next submit.
+        +'<option value="" data-short="Code" data-full="Cost code…">Code</option>'
+        // Legacy: if a saved code is not in the current 3-option set, preserve it so it
+        // isn't silently wiped on the next submit.
         +(m.costCode&&m.costCode!=='5220'&&m.costCode!=='7511'&&m.costCode!=='6700'
-          ?'<option value="'+E(m.costCode)+'" selected>'+E(m.costCode)+' (saved)</option>'
+          ?'<option value="'+E(m.costCode)+'" selected data-short="'+E(m.costCode)+'" data-full="'+E(m.costCode)+' (saved)">'+E(m.costCode)+'</option>'
           :'')
-        +'<option value="5220"'+(m.costCode==='5220'?' selected':'')+'>5220 Employee Job Labor</option>'
-        +'<option value="7511"'+(m.costCode==='7511'?' selected':'')+'>7511 Equipment Repair – Labor (non job)</option>'
-        +'<option value="6700"'+(m.costCode==='6700'?' selected':'')+'>6700 Field Payroll (off site / non job)</option>'
+        +'<option value="5220"'+(m.costCode==='5220'?' selected':'')+' data-short="5220" data-full="5220 Employee Job Labor">5220</option>'
+        +'<option value="7511"'+(m.costCode==='7511'?' selected':'')+' data-short="7511" data-full="7511 Equipment Repair – Labor (non job)">7511</option>'
+        +'<option value="6700"'+(m.costCode==='6700'?' selected':'')+' data-short="6700" data-full="6700 Field Payroll (off site / non job)">6700</option>'
         +'</select>'
         +'<label class="dr-pd" title="Only check if this employee is staying overnight in a hotel for PF work more than 50 miles from home.">'
         +'<input type="checkbox" data-pd="'+i+'"'+(m.perDiem?' checked':'')+' aria-label="Per Diem for crew member '+i+'"> Per Diem <span class="dr-flag">(Beta)</span></label>';
@@ -1174,6 +1181,19 @@ try {
         state.crew[ci].costCode=this.value;
         scheduleOfflineSave();
       });
+    });
+    // Cost-code compact display: swap option text between short (number only) and full label.
+    // Short = closed state; long = open state so the user can read the full description.
+    // Works on desktop Chrome/Edge (mousedown) and iPhone/iPad Safari (touchstart).
+    host.querySelectorAll('.dr-cc-sel').forEach(function(sel){
+      var opts=Array.from(sel.options);
+      function toShort(){opts.forEach(function(o){if(o.dataset.short)o.text=o.dataset.short;});}
+      function toLong (){opts.forEach(function(o){if(o.dataset.full) o.text=o.dataset.full; });}
+      sel.addEventListener('mousedown',  toLong);
+      sel.addEventListener('touchstart', toLong, {passive:true});
+      sel.addEventListener('focus',      toLong);
+      sel.addEventListener('change',     toShort);
+      sel.addEventListener('blur',       toShort);
     });
     host.querySelectorAll('input[data-pd]').forEach(function(cb){
       cb.addEventListener('change',function(){
