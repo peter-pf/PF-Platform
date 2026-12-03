@@ -42,8 +42,8 @@ export const FO_PROJECT_ADDRESSES = [
   { number: '26-014', address: '125 Sears Street, Dayton, OH 45402' },
   { number: '26-015', address: '250 North Union Street, Westfield, IN 46074' },
   { number: '26-016', address: '4011 Filager Road, Batavia, OH 45103' },
-  // 26-017: partial address (road name only) — may not geocode; KV override recommended
-  { number: '26-017', address: 'Robinett Way, Indiana' },
+  // 26-017 Molto Canal Point Bldg C: project-master has road name only + city_state "Winchester, OH" (Canal Winchester, OH per geocode). Street number unknown; KV override if routing is off.
+  { number: '26-017', address: 'Robinett Way, Canal Winchester, OH 43110' },
   { number: '26-018', address: '535 West Sixth St, Perrysburg, OH 43551' },
   { number: '26-019', address: '9328 Pippin Rd, Cincinnati, OH 45231' },
   { number: '26-020', address: '20 S Red Bank Rd, Evansville, IN 47712' },
