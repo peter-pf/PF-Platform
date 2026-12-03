@@ -423,6 +423,165 @@ function cleanAttachments(input) {
   return out;
 }
 
+// ---- issueSignoffs: runs in context.waitUntil() after the report is saved ----
+// Creates / re-issues D1 crew_signoffs records and emails sign-off links.
+// On re-submit: skips employees whose line is unchanged AND already agreed.
+// Fail-soft throughout: logs warnings and emails owners on issues but never throws.
+async function issueSignoffs(env, rec, graphToken, isEdit) {
+  const warnings = [];
+  try {
+    const existingSignoffs = isEdit
+      ? await loadSignoffsByReport(env.DB, rec.id)
+      : [];
+    const existingMap = Object.create(null);
+    for (const so of existingSignoffs) {
+      existingMap[so.employee_name] = { status: so.status, id: so.id };
+    }
+
+    const FIELD_HOST = 'https://field.pierfoundations.com';
+    const GRAPH      = 'https://graph.microsoft.com/v1.0';
+    const activities = activitiesSummary(rec.production || []);
+    const signoffSummary = []; // [{name, status, id}]
+
+    for (const cm of (rec.crew || [])) {
+      const name  = String(cm.name || '').trim();
+      if (!name) continue;
+      const hours = cm.hours != null && cm.hours !== '' ? Number(cm.hours) : null;
+      if (hours == null || hours <= 0) continue;
+
+      const lineKey  = crewLineKey(cm);
+      const existing = existingMap[name];
+
+      // On re-submit: preserve agreed records if the crew line did not change.
+      if (existing && existing.status === 'agreed' && isEdit) {
+        const exRow = existingSignoffs.find((r) => r.employee_name === name);
+        if (exRow) {
+          const exLineKey = JSON.stringify({
+            h: String(exRow.onsite_hours ?? ''),
+            s: String(exRow.start_time  || ''),
+            e: String(exRow.end_time    || ''),
+            c: String(exRow.cost_code   || ''),
+            p: exRow.per_diem === 1,
+          });
+          if (exLineKey === lineKey) {
+            signoffSummary.push({ name, status: 'agreed', id: exRow.id });
+            continue; // skip re-issue for unchanged agreed lines
+          }
+        }
+      }
+
+      // Resolve email from D1 users table.
+      const email = await resolveEmail(env.DB, name);
+      if (!email) {
+        warnings.push(`No @pierfoundations.com email found for "${name}" — sign-off skipped.`);
+        console.warn('[daily-report] sign-off: no email for', name);
+        continue;
+      }
+
+      // Build the sign-off record.
+      const row = await buildSignoffRow({
+        reportId:      rec.id,
+        reportDate:    rec.date,
+        employeeName:  name,
+        employeeEmail: email,
+        crew:          rec.crew,
+        travelEntries: rec.travel || [],
+        production:    rec.production || [],
+      });
+      row.job_number = rec.projectId || '';
+      row.activities = activities;
+
+      await upsertSignoff(env.DB, row);
+      signoffSummary.push({ name, status: 'pending', id: row.id });
+
+      // Email the employee their sign-off link (fail-soft).
+      if (graphConfigured(env) && graphToken) {
+        try {
+          const dateDisplay = (function(d) {
+            const m = d ? String(d).match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
+            return m ? m[2] + '/' + m[3] + '/' + m[1] : (d || '');
+          })(rec.date);
+          const jobDisplay = rec.projectName || rec.projectId || '';
+          const subject    = `Please confirm your hours - ${dateDisplay} ${jobDisplay}`.trim();
+          const linkToken  = env.SIGNOFF_LINK_SECRET
+            ? await deriveSignoffToken(env.SIGNOFF_LINK_SECRET, row.id)
+            : null;
+          if (!linkToken) {
+            console.warn('[daily-report] SIGNOFF_LINK_SECRET not set — sign-off email skipped for', name);
+            warnings.push(`Sign-off email to "${name}" skipped: SIGNOFF_LINK_SECRET not configured.`);
+            continue;
+          }
+          const link = `${FIELD_HOST}/signoff?id=${encodeURIComponent(row.id)}&t=${encodeURIComponent(linkToken)}`;
+          const body = [
+            `Hi ${name},`,
+            '',
+            `Please review and confirm your hours for ${dateDisplay} on job ${jobDisplay}.`,
+            '',
+            `Your sign-off link: ${link}`,
+            '',
+            "If anything looks wrong, click \"Something's wrong\" and add a note.",
+            '',
+            'Peter',
+          ].join('\n');
+          const url = `${GRAPH}/users/${encodeURIComponent(MAIL_FROM)}/sendMail`;
+          await fetch(url, {
+            method:  'POST',
+            headers: { Authorization: `Bearer ${graphToken}`, 'Content-Type': 'application/json' },
+            body:    JSON.stringify({
+              message: {
+                subject,
+                body: { contentType: 'Text', content: body },
+                toRecipients: [{ emailAddress: { address: email } }],
+              },
+              saveToSentItems: true,
+            }),
+          });
+        } catch (eEmail) {
+          console.warn('[daily-report] sign-off email failed for', name, eEmail && eEmail.message);
+          warnings.push(`Sign-off email to "${name}" could not be sent.`);
+        }
+      }
+    }
+
+    // Notify owners of any issues (fail-soft).
+    if (warnings.length && graphConfigured(env) && graphToken) {
+      const OWNERS = [
+        'breinking@pierfoundations.com',
+        'jreinking@pierfoundations.com',
+        'dfranke@pierfoundations.com',
+      ];
+      try {
+        const url = `${GRAPH}/users/${encodeURIComponent(MAIL_FROM)}/sendMail`;
+        await fetch(url, {
+          method:  'POST',
+          headers: { Authorization: `Bearer ${graphToken}`, 'Content-Type': 'application/json' },
+          body:    JSON.stringify({
+            message: {
+              subject: `Sign-off issue: ${rec.projectName || rec.projectId} ${rec.date}`,
+              body: { contentType: 'Text', content: 'Sign-off warnings:\n\n' + warnings.join('\n') },
+              toRecipients: OWNERS.map((a) => ({ emailAddress: { address: a } })),
+            },
+            saveToSentItems: false,
+          }),
+        });
+      } catch (eOwner) {
+        console.warn('[daily-report] owner signoff-warning email failed:', eOwner && eOwner.message);
+      }
+    }
+
+    // Persist sign-off summary on the report record for portal display.
+    if (signoffSummary.length) {
+      rec.signoffs = signoffSummary;
+      try { await upsertReport(env, rec); } catch (eUp) {
+        console.warn('[daily-report] sign-off summary upsert failed:', eUp && eUp.message);
+      }
+    }
+  } catch (eSignoff) {
+    // Sign-off creation must never propagate — the report is already saved.
+    console.error('[daily-report] sign-off creation error:', eSignoff && eSignoff.message);
+  }
+}
+
 // ---- GET: list reports (optional ?projectId= / ?date= filters) -------------
 export async function onRequestGet(context) {
   const { request, env } = context;
@@ -737,170 +896,28 @@ export async function onRequestPost(context) {
     rec.sentAt = new Date().toISOString();
     rec.updatedAt = rec.sentAt;
 
-    // ---- Crew sign-offs (fail-soft: never block the submit response) ----------
-    // Create / re-issue sign-off records for crew members with hours.
-    // On re-submit: skip employees whose line is unchanged AND already agreed.
-    const signoffWarnings = [];
-    if (env.DB) {
-      try {
-        // Load existing sign-offs for this report (re-submit delta check).
-        const existingSignoffs = isEdit
-          ? await loadSignoffsByReport(env.DB, rec.id)
-          : [];
-        const existingMap = Object.create(null); // slugName -> {status, crewKey}
-        for (const so of existingSignoffs) {
-          existingMap[so.employee_name] = { status: so.status, id: so.id };
-        }
-
-        const FIELD_HOST = 'https://field.pierfoundations.com';
-        const GRAPH = 'https://graph.microsoft.com/v1.0';
-        const activities = activitiesSummary(rec.production || []);
-        const signoffSummary = []; // [{name, status, id}] stored on rec for display
-
-        for (const cm of (rec.crew || [])) {
-          const name = String(cm.name || '').trim();
-          if (!name) continue;
-          const hours = cm.hours != null && cm.hours !== '' ? Number(cm.hours) : null;
-          if (hours == null || hours <= 0) continue; // only crew with hours get sign-offs
-
-          const lineKey = crewLineKey(cm);
-          const existing = existingMap[name];
-
-          // On re-submit: preserve agreed records if the crew line did not change.
-          if (existing && existing.status === 'agreed' && isEdit) {
-            const exRow = existingSignoffs.find((r) => r.employee_name === name);
-            if (exRow) {
-              const exLineKey = JSON.stringify({
-                h: String(exRow.onsite_hours ?? ''),
-                s: String(exRow.start_time  || ''),
-                e: String(exRow.end_time    || ''),
-                c: String(exRow.cost_code   || ''),
-                p: exRow.per_diem === 1,
-              });
-              if (exLineKey === lineKey) {
-                signoffSummary.push({ name, status: 'agreed', id: exRow.id });
-                continue; // skip re-issue for unchanged agreed lines
-              }
-            }
-          }
-
-          // Resolve email from D1 users table.
-          const email = await resolveEmail(env.DB, name);
-          if (!email) {
-            signoffWarnings.push(`No @pierfoundations.com email found for "${name}" — sign-off skipped.`);
-            console.warn('[daily-report] sign-off: no email for', name);
-            continue;
-          }
-
-          // Build the sign-off record.
-          const row = await buildSignoffRow({
-            reportId:      rec.id,
-            reportDate:    rec.date,
-            employeeName:  name,
-            employeeEmail: email,
-            crew:          rec.crew,
-            travelEntries: rec.travel || [],
-            production:    rec.production || [],
-          });
-          row.job_number = rec.projectId || '';
-          row.activities = activities;
-
-          await upsertSignoff(env.DB, row);
-          signoffSummary.push({ name, status: 'pending', id: row.id });
-
-          // Email the employee their sign-off link (fail-soft).
-          if (graphConfigured(env)) {
-            try {
-              const gTok = token; // already minted above
-              const dateDisplay = (function(d){
-                var m = d ? String(d).match(/^(\d{4})-(\d{2})-(\d{2})$/) : null;
-                return m ? m[2]+'/'+m[3]+'/'+m[1] : (d || '');
-              })(rec.date);
-              const jobDisplay = rec.projectName || rec.projectId || '';
-              const subject = `Please confirm your hours - ${dateDisplay} ${jobDisplay}`.trim();
-              const linkToken = env.SIGNOFF_LINK_SECRET
-                ? await deriveSignoffToken(env.SIGNOFF_LINK_SECRET, row.id)
-                : null;
-              if (!linkToken) {
-                console.warn('[daily-report] SIGNOFF_LINK_SECRET not set — sign-off email skipped for', name);
-                signoffWarnings.push(`Sign-off email to "${name}" skipped: SIGNOFF_LINK_SECRET not configured.`);
-                continue;
-              }
-              const link = `${FIELD_HOST}/signoff?id=${encodeURIComponent(row.id)}&t=${encodeURIComponent(linkToken)}`;
-              const body = [
-                `Hi ${name},`,
-                '',
-                `Please review and confirm your hours for ${dateDisplay} on job ${jobDisplay}.`,
-                '',
-                `Your sign-off link: ${link}`,
-                '',
-                'If anything looks wrong, click "Something\'s wrong" and add a note.',
-                '',
-                'Peter',
-              ].join('\n');
-              const url = `${GRAPH}/users/${encodeURIComponent(MAIL_FROM)}/sendMail`;
-              await fetch(url, {
-                method: 'POST',
-                headers: { Authorization: `Bearer ${gTok}`, 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                  message: {
-                    subject,
-                    body: { contentType: 'Text', content: body },
-                    toRecipients: [{ emailAddress: { address: email } }],
-                  },
-                  saveToSentItems: true,
-                }),
-              });
-            } catch (eEmail) {
-              console.warn('[daily-report] sign-off email failed for', name, eEmail && eEmail.message);
-              signoffWarnings.push(`Sign-off email to "${name}" could not be sent.`);
-            }
-          }
-        }
-
-        // If any email not found: notify owners (fail-soft).
-        if (signoffWarnings.length && graphConfigured(env)) {
-          const OWNERS = ['breinking@pierfoundations.com','jreinking@pierfoundations.com','dfranke@pierfoundations.com'];
-          try {
-            const gTok = token;
-            const url = `${GRAPH}/users/${encodeURIComponent(MAIL_FROM)}/sendMail`;
-            await fetch(url, {
-              method: 'POST',
-              headers: { Authorization: `Bearer ${gTok}`, 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                message: {
-                  subject: `Sign-off issue: ${rec.projectName || rec.projectId} ${rec.date}`,
-                  body: { contentType: 'Text', content: 'Sign-off warnings:\n\n' + signoffWarnings.join('\n') },
-                  toRecipients: OWNERS.map((a) => ({ emailAddress: { address: a } })),
-                },
-                saveToSentItems: false,
-              }),
-            });
-          } catch (eOwner) {
-            console.warn('[daily-report] owner signoff-warning email failed:', eOwner && eOwner.message);
-          }
-        }
-
-        // Store sign-off summary on the report record for portal display.
-        // The final upsertReport below will persist this.
-        if (signoffSummary.length) {
-          rec.signoffs = signoffSummary;
-        }
-      } catch (eSignoff) {
-        // Sign-off creation must never fail the submit.
-        console.error('[daily-report] sign-off creation error:', eSignoff && eSignoff.message);
-        signoffWarnings.push('Sign-offs could not be created due to an internal error.');
-      }
-    }
-    // ---------------------------------------------------------------------------
-
+    // Save the report FIRST so it is committed before any sign-off work begins.
+    // A failure in sign-off creation must never prevent the report from saving.
     const stamp = await upsertReport(env, rec);
-    return json({
+    const submitResponse = json({
       ok: true, saved: true, action, record: rec, meta: { updated: stamp },
       distribution: { emailedTo: rec.emailedTo, pdf: filename, sharepoint: uploaded },
       emailWarning: emailWarning || undefined,
-      signoffWarnings: signoffWarnings.length ? signoffWarnings : undefined,
     });
+
+    // ---- Crew sign-offs (after report saved; non-blocking via waitUntil) ------
+    // issueSignoffs runs AFTER the response is returned. A large crew cannot hit
+    // the 30 s worker limit before the submit saves. Fail-soft: any error only
+    // logs / emails owners; it never affects the saved report or the response.
+    if (env.DB) {
+      context.waitUntil(
+        issueSignoffs(env, rec, token, isEdit)
+          .catch((e) => console.error('[daily-report] sign-off waitUntil error:', e && e.message))
+      );
+    }
+    // ---------------------------------------------------------------------------
+
+    return submitResponse;
   } catch (err) {
     console.error('api/daily-report POST error:', err);
     return json({ status: 'error', message: 'An internal error occurred.' }, 500);

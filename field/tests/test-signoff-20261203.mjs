@@ -325,14 +325,29 @@ assertIncludes('SO9c imports resolveEmail',            drApiSrc, 'resolveEmail')
 assertIncludes('SO9d imports crewLineKey',             drApiSrc, 'crewLineKey');
 assertIncludes('SO9e imports activitiesSummary',       drApiSrc, 'activitiesSummary');
 assertIncludes('SO9f imports deriveSignoffToken',      drApiSrc, 'deriveSignoffToken');
-assertIncludes('SO9g fail-soft: catches signoff error',drApiSrc, 'Sign-off creation must never fail the submit');
-assertIncludes('SO9h stores signoffs on rec',          drApiSrc, 'rec.signoffs = signoffSummary');
-assertIncludes('SO9i re-submit: checks agreed+unchanged', drApiSrc, "existing.status === 'agreed' && isEdit");
+assertIncludes('SO9g fail-soft: catches signoff error',  drApiSrc, 'Sign-off creation must never propagate');
+assertIncludes('SO9h stores signoffs on rec',            drApiSrc, 'rec.signoffs = signoffSummary');
+assertIncludes('SO9i re-submit: checks agreed+unchanged',drApiSrc, "existing.status === 'agreed' && isEdit");
 // Link uses id+t not bare token
-assertIncludes('SO9j link uses id param',              drApiSrc, 'signoff?id=');
-assertIncludes('SO9k link derives HMAC token',         drApiSrc, 'deriveSignoffToken(env.SIGNOFF_LINK_SECRET, row.id)');
+assertIncludes('SO9j link uses id param',                drApiSrc, 'signoff?id=');
+assertIncludes('SO9k link derives HMAC token',           drApiSrc, 'deriveSignoffToken(env.SIGNOFF_LINK_SECRET, row.id)');
 // Fail-closed: skip email if secret missing
-assertIncludes('SO9l fail-closed on missing secret',   drApiSrc, 'SIGNOFF_LINK_SECRET not set');
+assertIncludes('SO9l fail-closed on missing secret',     drApiSrc, 'SIGNOFF_LINK_SECRET not set');
+// Report saved FIRST, sign-offs run after via waitUntil
+assertIncludes('SO9m upsertReport before waitUntil',     drApiSrc, 'Save the report FIRST');
+assertIncludes('SO9n sign-offs run in context.waitUntil', drApiSrc, 'context.waitUntil(');
+assertIncludes('SO9o issueSignoffs function defined',     drApiSrc, 'async function issueSignoffs(');
+// upsertReport position check: stamp assigned before the waitUntil call
+{
+  // Use the actual waitUntil call (not the comment that also contains "waitUntil()").
+  const stampPos   = drApiSrc.indexOf('const stamp = await upsertReport');
+  const waitPos    = drApiSrc.indexOf('context.waitUntil(\n');   // actual call, not comment
+  const returnPos  = drApiSrc.indexOf('return submitResponse');
+  assert('SO9p upsertReport called before waitUntil',  stampPos > 0 && stampPos < waitPos,
+    'stamp@' + stampPos + ' waitUntil@' + waitPos);
+  assert('SO9q submitResponse returned after waitUntil registered', waitPos > 0 && waitPos < returnPos,
+    'waitUntil@' + waitPos + ' return@' + returnPos);
+}
 
 // ============================================================
 // SO10: daily-report.html sign-off status chip
@@ -347,13 +362,27 @@ assertIncludes('SO10e Awaiting sign-off label',          htmlSrc, 'Awaiting sign
 assertIncludes('SO10f signoffChip called in renderList', htmlSrc, 'signoffChip(r)');
 
 // ============================================================
-// SO11: submit fails soft on missing DB/Graph
+// SO11: submit fails soft + report saved even if sign-off creation throws
 // ============================================================
-console.log('\nSO11: submit fails soft on missing DB/Graph');
+console.log('\nSO11: submit fails soft; report saved regardless of sign-off errors');
 
-assertIncludes('SO11a signoff block in try', drApiSrc, 'Sign-off creation must never fail the submit');
-assertIncludes('SO11b email warn not throw', drApiSrc, 'sign-off email failed for');
-assertIncludes('SO11c signoffWarnings in response', drApiSrc, 'signoffWarnings: signoffWarnings.length ? signoffWarnings : undefined');
+assertIncludes('SO11a signoff error caught in issueSignoffs', drApiSrc, 'Sign-off creation must never propagate');
+assertIncludes('SO11b email warn not throw',                   drApiSrc, 'sign-off email failed for');
+// signoffWarnings are no longer in the HTTP response body (they run async)
+assertNotIncludes('SO11c signoffWarnings not in response',     drApiSrc,
+  'signoffWarnings: signoffWarnings.length ? signoffWarnings : undefined');
+// Report saved regardless: upsertReport is outside/before the waitUntil block
+// A throwing issueSignoffs is caught by the .catch on waitUntil — report is already saved
+assertIncludes('SO11d waitUntil .catch prevents propagation',  drApiSrc, '.catch((e) => console.error');
+// Simulate: even if issueSignoffs throws, the submitResponse was already built
+// Source check: submitResponse is assigned before context.waitUntil
+{
+  const responsePos = drApiSrc.indexOf('const submitResponse = json(');
+  const waitPos2    = drApiSrc.indexOf('context.waitUntil(\n');   // actual call
+  assert('SO11e submitResponse built before waitUntil (report saved first)',
+    responsePos > 0 && responsePos < waitPos2,
+    'response@' + responsePos + ' waitUntil@' + waitPos2);
+}
 
 // ============================================================
 // SO12: re-submit delta — agreed + unchanged = skip
