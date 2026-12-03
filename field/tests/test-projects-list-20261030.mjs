@@ -308,13 +308,18 @@ console.log('\nP5: Weather fallback for new projects without coordinates');
 
 import { JOB_COORDS } from '../functions/lib/job-coords.js';
 
-test('P5a: projects 26-019 through 26-027 are NOT in JOB_COORDS (no coords yet); 26-028 fixed', () => {
-  // 26-028 (The Hangar, Columbus OH) was added to JOB_COORDS 2026-12-03 — excluded from this check.
-  const newProjects = ['26-019', '26-020', '26-023', '26-024', '26-025', '26-026', '26-027'];
-  for (const num of newProjects) {
-    // null or undefined is fine — the weather API handles it gracefully
-    assert.ok(JOB_COORDS[num] === undefined || JOB_COORDS[num] === null,
-      `${num} unexpectedly has coords: ${JSON.stringify(JOB_COORDS[num])}`);
+test('P5a: 26-026 is still NOT in JOB_COORDS (not in the geocoded set)', () => {
+  // 26-026 was not in the 2026-12-03 geocode batch — no address available.
+  // 26-019/020/023/024/025/027 were geocoded 2026-12-03 and are now present (see P5a3).
+  assert.ok(JOB_COORDS['26-026'] === undefined || JOB_COORDS['26-026'] === null,
+    `26-026 unexpectedly has coords: ${JSON.stringify(JOB_COORDS['26-026'])}`);
+});
+
+test('P5a3: 2026-12-03 geocode batch — 26-019..26-027 (excl 26-026) now have coords', () => {
+  const added = ['26-019', '26-020', '26-023', '26-024', '26-025', '26-027'];
+  for (const num of added) {
+    assert.ok(JOB_COORDS[num] && JOB_COORDS[num].lat,
+      `${num} should have coords after 12/03 geocode batch`);
   }
 });
 

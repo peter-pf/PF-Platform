@@ -115,6 +115,103 @@ JOB_DATA = {
         "address":    "2905 S 33rd St, Oskaloosa, IA 52577",
         "city_state": "Oskaloosa, IA",
     },
+    # ── Added 2026-12-03 ────────────────────────────────────────────────────
+    "25-015":  {
+        "name":       "South Bend Civic Center Parking",
+        "address":    "536 S Main Street South Bend, IN 46601",
+        "city_state": "South Bend, IN",
+    },
+    "25-022":  {
+        "name":       "Franklinton (Columbus, OH)",
+        "address":    "511 West Town Street, Franklinton, OH 43215",
+        "city_state": "Columbus, OH",
+    },
+    "25-027":  {
+        "name":       "Indianapolis (Indiana Ave)",
+        "address":    "1302 Indiana Ave, Indianapolis, IN 46202",
+        "city_state": "Indianapolis, IN",
+    },
+    "26-003":  {
+        "name":       "Cleveland (Herman Ave)",
+        "address":    "6400 Herman Ave, Cleveland, OH 44102",
+        "city_state": "Cleveland, OH",
+    },
+    "26-004":  {
+        "name":       "Grand Rapids (28th & Charlevoix)",
+        "address":    None,  # intersection only — Nominatim found no result; use city
+        "city_state": "Grand Rapids, MI",
+    },
+    "26-005":  {
+        "name":       "Hernando, MS",
+        "address":    "401 Kapik Road, Hernando, MS 38632",
+        "city_state": "Hernando, MS",
+    },
+    "26-006":  {
+        "name":       "Battle Creek (Dickman Rd)",
+        "address":    "842 East Dickman Road, Battle Creek, MI 49014",
+        "city_state": "Battle Creek, MI",
+    },
+    "26-018":  {
+        "name":       "Perrysburg, OH",
+        "address":    None,  # Nominatim found no result for 535 W Sixth St; use city
+        "city_state": "Perrysburg, OH",
+    },
+    "26-019":  {
+        "name":       "Cincinnati (Pippin Rd)",
+        "address":    None,  # Nominatim found no result for 9328 Pippin Rd; use city
+        "city_state": "Cincinnati, OH",
+    },
+    "26-020":  {
+        "name":       "Evansville (Red Bank Rd)",
+        "address":    "20 S Red Bank Rd, Evansville, IN 47712",
+        "city_state": "Evansville, IN",
+    },
+    "26-021":  {
+        "name":       "Indianapolis (Claybrooke Commons Dr)",
+        "address":    None,  # Nominatim found no result; use city
+        "city_state": "Indianapolis, IN",
+    },
+    "26-023":  {
+        "name":       "Fort Wayne (McKinnie Ave)",
+        "address":    "1902 McKinnie Ave, Fort Wayne, IN 46808",
+        "city_state": "Fort Wayne, IN",
+    },
+    "26-024":  {
+        "name":       "Hyden, KY",
+        "address":    None,  # CR 1073 not in Nominatim; use city
+        "city_state": "Hyden, KY",
+    },
+    "26-025":  {
+        "name":       "Indianapolis (Rockville Rd)",
+        "address":    "7950 Rockville Rd, Indianapolis, IN 46214",
+        "city_state": "Indianapolis, IN",
+    },
+    "26-027":  {
+        "name":       "Westfield (Grand Park Blvd)",
+        "address":    "Grand Park Blvd, Westfield, IN 46074",
+        "city_state": "Westfield, IN",
+    },
+    "26-030":  {
+        "name":       "Traverse City, MI",
+        "address":    "240 W Front St, Traverse City, MI 49684",
+        "city_state": "Traverse City, MI",
+    },
+    "26-031":  {
+        "name":       "Indianapolis (N Michigan Rd) — International School Ph2",
+        "address":    "4330 N Michigan Rd, Indianapolis, IN 46208",
+        "city_state": "Indianapolis, IN",
+    },
+    "26-032":  {
+        "name":       "Crown Point, IN",
+        "address":    "909 Pratt St, Crown Point, IN 46307",
+        "city_state": "Crown Point, IN",
+    },
+    "26-033":  {
+        "name":       "Columbus, OH (N Bank Dr)",
+        "address":    None,  # Nominatim found no result for 2233 N Bank Dr; use city
+        "city_state": "Columbus, OH",
+    },
+    # ── Non-active jobs ────────────────────────────────────────────────────
     "25-2001": {
         "name":       "Greenways Trail ITP Extension",
         "address":    None,

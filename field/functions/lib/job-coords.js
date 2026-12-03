@@ -8,34 +8,57 @@
 //   null entry → Worker shows 'No site location on file for this job'
 //
 // Used by /api/weather to skip geocoding at request time.
-// Last generated: 2026-10-22
+// Last generated: 2026-12-03
 //
-// KNOWN COORD ISSUES (2026-12-03 audit):
-//   26-017: address is "Robinett Way, Indiana" (partial). Nominatim returned
-//           lat 39.843 / lon -82.806 (Licking County, OH — not Indiana).
-//           Weather will be incorrect until a full address is provided and the
-//           script is re-run, or a manual override is applied here.
-//   26-028: was absent from this file (bug: Brad saw wrong station in DR).
-//           Added below with Columbus, OH coordinates derived from the known
-//           address "2500 Airport Drive, Columbus, OH 43219".
+// NOTES:
+//   26-017: address is incomplete in PM ("Robinett Way" only). Geocoded from
+//           city_state fallback "Canal Winchester, OH" — lat 39.843 / lon -82.806
+//           is correct for that city. Re-run when full street address is available.
+//   26-028: was absent from this file (bug: stale KV showed South Bend weather).
+//           Added manually from known address "2500 Airport Drive, Columbus, OH 43219".
+//   Entries added 2026-12-03: 25-015, 25-022, 25-027, 26-003..26-006,
+//           26-018..26-021, 26-023..26-025, 26-027, 26-030..26-033.
+//           geocode-job-coords.py updated with these addresses on same date.
 
 export const JOB_COORDS = {
-  "25-026": { lat: 40.04609, lon: -86.01399, level: "city", source: "nominatim", date: "2026-10-22" },
-  "26-001": { lat: 39.82191, lon: -84.04959, level: "city", source: "nominatim", date: "2026-10-22" },
-  "26-002": { lat: 39.52144, lon: -85.77692, level: "city", source: "nominatim", date: "2026-10-22" },
+  // ── Original entries (10/22/2026) ─────────────────────────────────────────
+  "25-026": { lat: 40.04609, lon: -86.01399, level: "city",    source: "nominatim", date: "2026-10-22" },
+  "25-2001":{ lat: 41.34366, lon: -86.30973, level: "city",    source: "nominatim", date: "2026-10-22" },
+  "25-2002":{ lat: 42.73138, lon: -87.78348, level: "city",    source: "nominatim", date: "2026-10-22" },
+  "26-001": { lat: 39.82191, lon: -84.04959, level: "city",    source: "nominatim", date: "2026-10-22" },
+  "26-002": { lat: 39.52144, lon: -85.77692, level: "city",    source: "nominatim", date: "2026-10-22" },
   "26-007": { lat: 41.67977, lon: -86.25045, level: "address", source: "nominatim", date: "2026-10-22" },
   "26-008": { lat: 39.47738, lon: -87.41717, level: "address", source: "nominatim", date: "2026-10-22" },
-  "26-009": { lat: 39.927, lon: -86.22994, level: "address", source: "nominatim", date: "2026-10-22" },
+  "26-009": { lat: 39.927,   lon: -86.22994, level: "address", source: "nominatim", date: "2026-10-22" },
   "26-010": { lat: 39.98587, lon: -83.01956, level: "address", source: "nominatim", date: "2026-10-22" },
   "26-011": { lat: 39.76404, lon: -86.14039, level: "address", source: "nominatim", date: "2026-10-22" },
-  "26-012": { lat: 39.76934, lon: -86.1011, level: "address", source: "nominatim", date: "2026-10-22" },
-  "26-013": { lat: 40.04282, lon: -86.12749, level: "city", source: "nominatim", date: "2026-10-22" },
+  "26-012": { lat: 39.76934, lon: -86.1011,  level: "address", source: "nominatim", date: "2026-10-22" },
+  "26-013": { lat: 40.04282, lon: -86.12749, level: "city",    source: "nominatim", date: "2026-10-22" },
   "26-014": { lat: 39.76267, lon: -84.18372, level: "address", source: "nominatim", date: "2026-10-22" },
   "26-015": { lat: 40.04302, lon: -86.12774, level: "address", source: "nominatim", date: "2026-10-22" },
   "26-016": { lat: 39.09546, lon: -84.18706, level: "address", source: "nominatim", date: "2026-10-22" },
-  "26-017": { lat: 39.84282, lon: -82.80565, level: "city", source: "nominatim", date: "2026-10-22" },
+  "26-017": { lat: 39.84282, lon: -82.80565, level: "city",    source: "nominatim", date: "2026-10-22" },
   "26-022": { lat: 41.27245, lon: -92.60555, level: "address", source: "nominatim", date: "2026-10-22" },
+  // ── Added 12/03/2026 — fix absent 26-028 (stale KV, South Bend weather bug) ─
   "26-028": { lat: 39.9980,  lon: -82.8918,  level: "address", source: "manual",    date: "2026-12-03" },
-  "25-2001": { lat: 41.34366, lon: -86.30973, level: "city", source: "nominatim", date: "2026-10-22" },
-  "25-2002": { lat: 42.73138, lon: -87.78348, level: "city", source: "nominatim", date: "2026-10-22" },
+  // ── Added 12/03/2026 — geocoded from fo-project-addresses.js (Nominatim) ──
+  "25-015": { lat: 41.67043, lon: -86.25175, level: "address", source: "nominatim", date: "2026-12-03" },
+  "25-022": { lat: 39.95711, lon: -83.01407, level: "address", source: "nominatim", date: "2026-12-03" },
+  "25-027": { lat: 39.78585, lon: -86.18155, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-003": { lat: 41.48709, lon: -81.72893, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-004": { lat: 42.96324, lon: -85.66786, level: "city",    source: "nominatim", date: "2026-12-03" },
+  "26-005": { lat: 34.86706, lon: -89.99394, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-006": { lat: 42.31154, lon: -85.17845, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-018": { lat: 41.55712, lon: -83.62793, level: "city",    source: "nominatim", date: "2026-12-03" },
+  "26-019": { lat: 39.10128, lon: -84.51274, level: "city",    source: "nominatim", date: "2026-12-03" },
+  "26-020": { lat: 37.98131, lon: -87.63665, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-021": { lat: 39.76833, lon: -86.15835, level: "city",    source: "nominatim", date: "2026-12-03" },
+  "26-023": { lat: 41.04602, lon: -85.11129, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-024": { lat: 37.16093, lon: -83.37324, level: "city",    source: "nominatim", date: "2026-12-03" },
+  "26-025": { lat: 39.76426, lon: -86.30178, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-027": { lat: 40.04907, lon: -86.14670, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-030": { lat: 44.76394, lon: -85.64430, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-031": { lat: 39.92700, lon: -86.22994, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-032": { lat: 41.42685, lon: -87.37150, level: "address", source: "nominatim", date: "2026-12-03" },
+  "26-033": { lat: 39.96226, lon: -83.00071, level: "city",    source: "nominatim", date: "2026-12-03" },
 };

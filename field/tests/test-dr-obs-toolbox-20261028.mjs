@@ -570,6 +570,20 @@ assertIncludes('N22: past-reports.html filterType dropdown has equipment-inspect
 assertIncludes('N23: past-reports.html filterType dropdown has toolbox-talk option',
   prHtmlSrc, '<option value="toolbox-talk">');
 
+// N24: Legacy cost code preserved — if m.costCode is non-empty and not one of the 3
+// standard options (5220/7511/6700), renderCrew() emits a "(saved)" option so the
+// value is not silently wiped when the report is re-submitted.
+(function(){
+  const drHtmlSrc = readFileSync(path.join(root, 'daily-report.html'), 'utf8');
+  // Must contain the guard expression
+  assert('N24a: renderCrew emits legacy "(saved)" option for unknown costCode values',
+    drHtmlSrc.includes("m.costCode!=='5220'&&m.costCode!=='7511'&&m.costCode!=='6700'"));
+  // Must use E() for XSS-safe escaping on the saved value
+  assert('N24b: renderCrew escapes legacy costCode via E() in saved option',
+    drHtmlSrc.includes("E(m.costCode)+' (saved)</option>'") ||
+    drHtmlSrc.includes('E(m.costCode)+\' (saved)</option>\''));
+})();
+
 // ============================================================
 // P. past-reports.js visibility: draftVisible fix + EI/TT GET gates
 // ============================================================
