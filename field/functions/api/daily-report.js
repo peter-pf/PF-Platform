@@ -55,7 +55,8 @@
 //     SP_DRIVE_ID must all be present or submit FAILS CLOSED (5xx) - a report is
 //     NEVER silently dropped.
 
-import { requireArea } from '../lib/auth.js';
+import { requireArea }  from '../lib/auth.js';
+import { travelAllowed } from '../lib/travel-allowed.js';
 import { graphConfigured, getGraphToken, fetchAttachmentPhotos } from '../lib/graph.js';
 import {
   renderDailyReportPdf, pdfFilename,
@@ -552,20 +553,18 @@ export async function onRequestPost(context) {
         // Data). Refs only (name/itemId/webUrl/bucket) -- the bytes live in
         // SharePoint, NOT in KV. NO $.
         attachments: (src.attachments != null) ? cleanAttachments(src.attachments) : (base.attachments || []),
-        // BETA: drive-time travel entries. Stripped for field_ops sessions (see
-        // the caller which passes isBetaSession). Old records without this field
-        // return [] so backward compat is preserved. No $ -- hours only.
-        // PAYROLL NOTE: confirm OT treatment with OneDigital before go-live.
+        // Drive-time travel entries. Stripped server-side when travelAllowed()
+        // returns false (see travelOk gate below buildBody). Old records without
+        // this field return [] so backward compat is preserved. No $ -- hours only.
         travel: (src.travel != null) ? cleanTravel(src.travel) : (base.travel || []),
       };
     }
 
-    // BETA: strip the travel array from field_ops sessions. Admin/partner may
-    // submit travel entries; crew silently gets an empty array. This keeps the
-    // server authoritative regardless of what the client sends.
-    const isBetaSession = session && (session.role === 'admin' || session.role === 'partner');
-    // If the caller is not a beta session, zero out any travel they may have sent.
-    if (!isBetaSession && parsed && Array.isArray(parsed.travel)) {
+    // Travel gate: strip travel from sessions that are not travel-enabled.
+    // Server is authoritative — travelAllowed(env, session) is the single source
+    // of truth (same function used by /api/drive-time and /api/field-lists).
+    const travelOk = await travelAllowed(env, session);
+    if (!travelOk && parsed && Array.isArray(parsed.travel)) {
       parsed = Object.assign({}, parsed, { travel: [] });
     }
 

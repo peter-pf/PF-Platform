@@ -111,7 +111,6 @@
   #mod-daily-reports .dr-travel-manual{font-size:12px;color:var(--amber);}
   #mod-daily-reports .dr-travel-math{line-height:1.6;}
   #mod-daily-reports .dr-travel-addr-lbl{font-weight:600;min-width:40px;display:inline-block;}
-  #mod-daily-reports .dr-travel-beta-note{font-size:12px;color:var(--text-3);margin:0 0 10px;padding:7px 10px;background:rgba(210,153,34,.09);border:1px solid rgba(210,153,34,.3);border-radius:5px;}
   #mod-daily-reports .dr-msg{font-size:13px;margin-top:8px;}
   #mod-daily-reports .dr-row .dr-pd{flex:0 0 auto;display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--text-2);cursor:pointer;white-space:nowrap;}
   #mod-daily-reports .dr-row .dr-pd input[type=checkbox]{width:auto;margin:0;padding:0;flex:0 0 auto;border:none;box-shadow:none;}
@@ -702,7 +701,7 @@ try {
   var E = window.esc || function(s){return s==null?'':String(s);};
 
   var state = {
-    reports: [], priv: false,
+    reports: [], priv: false, travelEnabled: false,
     editingId: null,
     draftId: null,         // id of the current unsaved/saved draft record
     draftSavedAt: null,    // ISO timestamp of last successful draft save
@@ -715,7 +714,7 @@ try {
     delayEntries: [{description:'',downtimeHours:''}],
     future: [{equipment:'',description:''}],
     attachments: { handlogs:[], guhma:[], photos:[], predrill:[], obs_photos:[] },
-    // BETA: drive-time travel entries — now embedded in crew members (travelEnabled/travel).
+    // Drive-time travel entries — embedded in crew members (travelEnabled/travel).
     // Legacy array kept for backward-compat load paths; not used for rendering.
     travel: [],
     // Production tracking: [{scope:'ap'|'ri'|'hp', qty:null|number, lf:null|number}]
@@ -947,7 +946,7 @@ try {
         autoFillWeather(id);
         // Pre-check production scope from project data (only when starting fresh,
         // not while loading a saved report — loadReportIntoForm does its own setScopeChecks)
-        if(!state.editingId&&!state.loadingReport){
+        if(!state.editingId){
           var proj=state.projects.find(function(p){return p.id===id;});
           setScopeChecks(proj&&proj.scope?proj.scope:[]);
         }
@@ -1064,7 +1063,8 @@ try {
     var wrap=document.getElementById('drWrap');
     var me=window.PF_ME||{};
     state.priv=(me.role==='admin'||me.role==='partner');
-    // Travel column appears in renderCrew() automatically for state.priv sessions.
+    // Travel column visibility is driven by state.travelEnabled (server flag from
+    // /api/field-lists). Owners always get it; crew gets it when the KV flag is 'all'.
     Promise.all([api('/api/field-lists'),api('/api/daily-report'),loadProjects()]).then(function(rs){
       var lr=rs[0],dr=rs[1];
       if(dr.status===403){if(noData)noData.style.display='block';if(wrap)wrap.style.display='none';return;}
@@ -1079,6 +1079,8 @@ try {
           maintenanceCategories:lr.body.maintenanceCategories||[],
           maintenanceSubcategories:lr.body.maintenanceSubcategories||{},
         };
+        // Travel gate from server: true for owners always; true for crew when KV flag='all'.
+        state.travelEnabled=!!(lr.body.travelEnabled);
       }
       buildMaintenanceRows();
       state.reports=(dr.ok&&dr.body&&Array.isArray(dr.body.reports))?dr.body.reports:[];
@@ -1174,8 +1176,8 @@ try {
         +'</select>'
         +'<label class="dr-pd" title="Only check if this employee is staying overnight in a hotel for PF work more than 50 miles from home.">'
         +'<input type="checkbox" data-pd="'+i+'"'+(m.perDiem?' checked':'')+' aria-label="Per Diem for crew member '+i+'"> Per Diem</label>';
-      // Travel Yes/No — owner sessions only (admin/partner)
-      if(state.priv){
+      // Travel Yes/No — visible when travel is enabled (owners always; crew when KV flag='all')
+      if(state.travelEnabled){
         row+='<select class="dr-tyn" data-ci="'+i+'" aria-label="Travel for crew member '+i+'">'
           +'<option value="">No travel</option>'
           +'<option value="1"'+(m.travelEnabled?' selected':'')+'>Travel</option>'
@@ -1183,13 +1185,12 @@ try {
       }
       row+=(canRemove?'<button type="button" class="dr-rm" data-crm="'+i+'" aria-label="Remove crew member">Remove</button>':'')
         +'</div>';
-      // Travel sub-panel (owner only, when travelEnabled)
-      if(state.priv&&m.travelEnabled){
+      // Travel sub-panel (when travelEnabled flag is on and this crew member has travel)
+      if(state.travelEnabled&&m.travelEnabled){
         var t=m.travel||emptyTravel();
         var fromVal=locVal(t.fromType,t.fromJob);
         var toVal=locVal(t.toType,t.toJob);
         row+='<div class="dr-travel-panel">'
-          +'<p class="dr-travel-beta-note">Beta. Drive time counts toward weekly 40h OT threshold (hourly). Confirm pay treatment with OneDigital before go-live.</p>'
           +'<div class="dr-tp-row">'
           +'<div class="dr-tp-col"><label class="dr-tp-lbl">Starting location</label>'
           +'<select class="dr-tp-loc" data-ci="'+i+'" data-tf="from">'+buildLocOpts(fromVal)+'</select></div>'
@@ -1822,8 +1823,9 @@ try {
   }
 
   // ============================================================
-  // TRAVEL (drive-time BETA) — embedded in Crew & Hours rows
-  // Visible only to admin/partner (state.priv). One trip per crew member per day.
+  // TRAVEL — embedded in Crew & Hours rows
+  // Visible when state.travelEnabled (owners always; crew when KV flag='all').
+  // One trip per crew member per day.
   // ============================================================
 
   // Build an empty travel state object for one crew member.
@@ -2014,9 +2016,9 @@ try {
       siteObservations:document.getElementById('drObservations').value,
       safety:document.getElementById('drSafety').value,
       attachments:(state.attachments.photos||[]).concat(state.attachments.handlogs||[]).concat(state.attachments.guhma||[]).concat(state.attachments.predrill||[]).concat(state.attachments.obs_photos||[]),
-      // BETA: travel entries embedded in crew members (r5 shape: fromType/toType).
-      // Only include for admin/partner sessions; server strips field_ops anyway.
-      travel:(state.priv?state.crew.filter(function(m){
+      // Travel entries embedded in crew members (r5 shape: fromType/toType).
+      // Include when travel is enabled (travelEnabled); server strips if not allowed anyway.
+      travel:(state.travelEnabled?state.crew.filter(function(m){
         return m.travelEnabled&&(m.name||'').trim()&&m.travel&&(m.travel.fromType||m.travel.toType);
       }).map(function(m){
         var t=m.travel;

@@ -40,7 +40,8 @@
 //     angle brackets stripped, no eval, no outbound fetch, private no-store.
 //   - NO mail, NO money. Just names + categories.
 
-import { requireArea } from '../lib/auth.js';
+import { requireArea }  from '../lib/auth.js';
+import { travelAllowed } from '../lib/travel-allowed.js';
 
 const KV_KEY = 'field_lists_v1';
 const MAX_BODY_BYTES = 16 * 1024;
@@ -164,7 +165,8 @@ function buildResponse(stored) {
 
 // ---- GET: return all lists (field_ops + up can READ) -----------------------
 export async function onRequestGet(context) {
-  const denied = requireArea(context.data && context.data.session, 'field_ops');
+  const session = context.data && context.data.session;
+  const denied = requireArea(session, 'field_ops');
   if (denied) return denied;
   const { env } = context;
   try {
@@ -172,11 +174,16 @@ export async function onRequestGet(context) {
       // No KV binding: still return the SEED defaults so the form is usable.
       const r = buildResponse(null);
       r.fallback = true;
+      r.travelEnabled = await travelAllowed(env, session);
       r.note = 'KV binding PF_SCHEDULE not available; returning provisional seed lists.';
       return json(Object.assign({ ok: true }, r));
     }
     const stored = await loadStored(env);
-    return json(Object.assign({ ok: true }, buildResponse(stored)));
+    const r = buildResponse(stored);
+    // Expose the travel gate to the client so it knows whether to show the travel
+    // column in the crew table (single source of truth — same logic as drive-time).
+    r.travelEnabled = await travelAllowed(env, session);
+    return json(Object.assign({ ok: true }, r));
   } catch (err) {
     console.error('api/field-lists GET error:', err);
     return json({ status: 'error', message: 'An internal error occurred.' }, 500);

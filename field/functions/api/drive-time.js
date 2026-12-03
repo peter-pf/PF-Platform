@@ -4,11 +4,10 @@
 // or job-to-job) using the Google Maps Routes API. All route computation happens
 // SERVER-SIDE; the API key NEVER reaches the client.
 //
-// BETA GATE:
-//   The KV key `drive_time_beta_v1` controls who can call this endpoint.
-//   - absent / 'admin_partner': ONLY admin and partner may call it. All other
-//     roles (business_dev, field_ops, hr) get 403 regardless of URL knowledge.
-//   - 'all': all authenticated roles may call it (post-Brad go-live).
+// TRAVEL GATE:
+//   See lib/travel-allowed.js — travelAllowed(env, session).
+//   - admin / partner: always allowed.
+//   - all other roles: allowed only when KV 'drive_time_beta_v1' === 'all'.
 //   The gate is enforced here IN ADDITION to the middleware RBAC gate so the
 //   endpoint fails closed even if the middleware area map changes.
 //
@@ -53,7 +52,7 @@
 //   }
 //
 // KV KEYS CONSUMED:
-//   drive_time_beta_v1               — beta gate flag ('admin_partner' | 'all' | absent)
+//   drive_time_beta_v1               — travel gate flag ('all' | absent/other)
 //   employee_home_addr:name:{name}   — private home address (set via field/drive-time-admin.html)
 //   project_addresses_v1             — JSON {projectId: {address, ...}} admin overrides
 //                                      for the 2 projects missing from bundled data, and
@@ -62,6 +61,7 @@
 // employee-home end of a trip; job addresses are returned as resolved strings.
 
 import { requireArea }          from '../lib/auth.js';
+import { travelAllowed }         from '../lib/travel-allowed.js';
 import { fetchRoute }            from '../lib/drive-time-router.js';
 import { bundledProjectAddress } from '../lib/fo-project-addresses.js';
 
@@ -81,19 +81,6 @@ function s(v, cap = 300) {
 }
 
 const VALID_TYPES = { home_to_job: 1, job_to_home: 1, job_to_job: 1 };
-
-// Look up the KV beta flag. Returns 'admin_partner' (default) or 'all'.
-async function betaFlag(kv) {
-  if (!kv) return 'admin_partner';
-  try {
-    const v = await kv.get('drive_time_beta_v1');
-    if (v && String(v).trim().toLowerCase() === 'all') return 'all';
-  } catch (e) {
-    // KV unavailable — fail safe to restricted mode
-    console.warn('[drive-time] KV read of beta flag failed:', e && e.message);
-  }
-  return 'admin_partner';
-}
 
 // Look up a project address. Checks the KV override first, then fo-projects-data.js.
 // Returns the address string or null.
@@ -156,14 +143,9 @@ export async function onRequestPost(context) {
 
   const kv = env && env.PF_SCHEDULE;
 
-  // Beta gate: only admin/partner may call this endpoint unless the KV flag
-  // is 'all' (post-go-live). business_dev, field_ops, hr all get 403 by default.
-  const flag = await betaFlag(kv);
-  if (flag !== 'all') {
-    const role = session && session.role;
-    if (role !== 'admin' && role !== 'partner') {
-      return json({ status: 'forbidden', message: 'Drive-time beta is not yet enabled.' }, 403);
-    }
+  // Travel gate: admin/partner always pass; crew passes when KV flag is 'all'.
+  if (!await travelAllowed(env, session)) {
+    return json({ status: 'forbidden', message: 'Drive-time is not yet enabled.' }, 403);
   }
 
   // Parse and validate request body.
