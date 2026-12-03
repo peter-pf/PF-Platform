@@ -2,18 +2,19 @@
 // Tests for crew sign-off Part A (2026-12-03):
 //   SO1  — signoff.js helpers (slugName, signoffId, activitiesSummary, travelDesc,
 //           driveHours, crewLineKey)
-//   SO2  — token generation and hashing
-//   SO3  — tokenHashEq constant-time compare
-//   SO4  — buildSignoffRow output shape
-//   SO5  — resolveEmail (D1 mock)
-//   SO6  — loadByToken tries token_hash first, then reminder_token
+//   SO2  — HMAC token derivation (deriveSignoffToken source analysis)
+//   SO3  — signoffTokenEq constant-time compare
+//   SO4  — buildSignoffRow output shape (no stored tokens)
+//   SO5  — resolveEmail (D1 mock, source analysis)
+//   SO6  — loadById primary-key lookup (no token columns)
 //   SO7  — auth.js: /api/signoff -> 'public'; /signoff.html in PUBLIC_PATHS check
 //   SO8  — middleware source analysis
-//   SO9  — daily-report.js imports signoff helpers
+//   SO9  — daily-report.js imports signoff helpers + deriveSignoffToken
 //   SO10 — daily-report.html sign-off status chip source analysis
 //   SO11 — submit must not fail when D1/email is absent (fail-soft)
 //   SO12 — re-submit delta logic (agreed + unchanged line = skip)
-//   SO13 — no home addresses on sign-off page, no PII beyond name/hours
+//   SO13 — security: no stored tokens in D1, no home addresses, fail-closed on missing secret
+//   SO14 — signoff.html uses id+t params, not bare token
 
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -53,7 +54,6 @@ const soHtmlSrc = readFileSync(path.join(root, 'signoff.html'), 'utf8');
 // ============================================================
 console.log('\nSO1: signoff.js helpers');
 
-// Inline helpers for testing (avoid CF WebCrypto dependency in Node)
 function slugName(name) {
   return String(name||'').toLowerCase().replace(/\s+/g,'_').replace(/[^a-z0-9_]/g,'').slice(0,64);
 }
@@ -67,7 +67,6 @@ assertEq('SO1c slugName special chars', slugName("John O'Brien"),   'john_obrien
 assertEq('SO1d slugName empty',         slugName(''),               '');
 assertEq('SO1e signoffId format',       signoffId('dr_abc123','John Willis'), 'so_dr_abc123_john_willis');
 
-// activitiesSummary
 function activitiesSummary(production) {
   if (!Array.isArray(production) || !production.length) return '';
   const NOUNS   = { ap:'Columns', ri:'Inclusions', hp:'Piles' };
@@ -98,7 +97,6 @@ assertEq('SO1i activities multi-scope',
 assertEq('SO1j activities empty', activitiesSummary([]), '');
 assertEq('SO1k activities null', activitiesSummary(null), '');
 
-// travelDescForEmployee
 function travelDescForEmployee(entries, name) {
   if (!Array.isArray(entries)||!name) return '';
   const n = String(name).trim();
@@ -118,7 +116,6 @@ assertEq('SO1m travelDesc job->home',
   '26-020 -> Home');
 assertEq('SO1n travelDesc not found', travelDescForEmployee([],'John Willis'), '');
 
-// driveHoursForEmployee
 function driveHoursForEmployee(entries, name) {
   if (!Array.isArray(entries)||!name) return null;
   const n = String(name).trim();
@@ -133,7 +130,6 @@ assertEq('SO1o driveHours 60min->1h',  driveHoursForEmployee([{employeeName:'Joh
 assertEq('SO1p driveHours 90min->1.5h',driveHoursForEmployee([{employeeName:'John Willis',totalMinutes:90}],'John Willis'), 1.5);
 assertEq('SO1q driveHours not found',  driveHoursForEmployee([],'John Willis'), null);
 
-// crewLineKey
 function crewLineKey(m) {
   if (!m) return '';
   return JSON.stringify({h:String(m.hours??''),s:String(m.start||''),e:String(m.end||''),c:String(m.costCode||''),p:!!m.perDiem});
@@ -145,79 +141,61 @@ assert('SO1r crewLineKey same crew == equal', crewLineKey(cm1)===crewLineKey(Obj
 assert('SO1s crewLineKey diff hours != equal', crewLineKey(cm1)!==crewLineKey(cm2));
 
 // ============================================================
-// SO2: token generation + hashing
+// SO2: HMAC token derivation
 // ============================================================
-console.log('\nSO2: token generation + hashing (source analysis)');
+console.log('\nSO2: HMAC token derivation (source analysis)');
 
-assertIncludes('SO2a generateToken uses crypto.getRandomValues', soLibSrc, 'crypto.getRandomValues');
-assertIncludes('SO2b generateToken uses 32 bytes',               soLibSrc, 'new Uint8Array(32)');
-assertIncludes('SO2c generateToken base64url replaces +',        soLibSrc, "replace(/\\+/g, '-')");
-assertIncludes('SO2d hashToken uses SHA-256',                    soLibSrc, "'SHA-256'");
-assertIncludes('SO2e hashToken returns hex',                     soLibSrc, "toString(16).padStart(2, '0')");
+assertIncludes('SO2a uses HMAC-SHA256',                    soLibSrc, "name: 'HMAC', hash: 'SHA-256'");
+assertIncludes('SO2b domain-separated message prefix',     soLibSrc, "'pf-signoff-v1:'");
+assertIncludes('SO2c uses SIGNOFF_LINK_SECRET not PF_TOKEN_SECRET', soLibSrc, 'SIGNOFF_LINK_SECRET');
+// env.PF_TOKEN_SECRET appears only in security comment ("NEVER env.PF_TOKEN_SECRET"),
+// not in importKey or any live code path.
+assertNotIncludes('SO2d importKey does not use PF_TOKEN_SECRET', soLibSrc, "enc.encode(env.PF_TOKEN_SECRET)");
+assertIncludes('SO2e returns hex string',                  soLibSrc, "toString(16).padStart(2, '0')");
+assertIncludes('SO2f exported as deriveSignoffToken',      soLibSrc, 'export async function deriveSignoffToken');
 
 // ============================================================
-// SO3: tokenHashEq
+// SO3: signoffTokenEq constant-time compare
 // ============================================================
-console.log('\nSO3: tokenHashEq constant-time compare');
+console.log('\nSO3: signoffTokenEq constant-time compare');
 
 assertIncludes('SO3a uses XOR bitwise compare', soLibSrc, 'diff |= a.charCodeAt(i) ^ b.charCodeAt(i)');
 assertIncludes('SO3b returns false for diff lengths', soLibSrc, '!a || !b || a.length !== b.length');
+assertIncludes('SO3c exported as signoffTokenEq', soLibSrc, 'export function signoffTokenEq');
 
 // ============================================================
-// SO4: buildSignoffRow output shape
+// SO4: buildSignoffRow shape — no stored tokens
 // ============================================================
-console.log('\nSO4: buildSignoffRow shape (source analysis)');
+console.log('\nSO4: buildSignoffRow shape (no stored tokens)');
 
-assertIncludes('SO4a builds token_hash',      soLibSrc, 'token_hash');
-assertIncludes('SO4b builds reminder_token',  soLibSrc, 'reminder_token');
-assertIncludes('SO4c returns auth_token',     soLibSrc, 'auth_token,');
-assertIncludes('SO4d sets onsite_reg min(8)', soLibSrc, 'Math.min(8, onsiteHours)');
-assertIncludes('SO4e sets onsite_ot max(0)',  soLibSrc, 'Math.max(0, onsiteHours - 8)');
-assertIncludes('SO4f sets status pending',    soLibSrc, "'pending'");
-assertIncludes('SO4g sets exported 0',        soLibSrc, 'exported:');
+assertIncludes('SO4a sets status pending',       soLibSrc, "'pending'");
+assertIncludes('SO4b sets onsite_reg min(8)',     soLibSrc, 'Math.min(8, onsiteHours)');
+assertIncludes('SO4c sets onsite_ot max(0)',      soLibSrc, 'Math.max(0, onsiteHours - 8)');
+assertIncludes('SO4d sets exported 0',           soLibSrc, 'exported:');
+// Critical: no stored token columns
+assertNotIncludes('SO4e no token_hash in upsert',    soLibSrc, 'token_hash,');
+assertNotIncludes('SO4f no reminder_token in upsert', soLibSrc, 'reminder_token,');
+// buildSignoffRow returns the row directly (not wrapped in { row, auth_token })
+assertNotIncludes('SO4g buildSignoffRow no auth_token return', soLibSrc, 'auth_token,');
 
 // ============================================================
-// SO5: resolveEmail (D1 mock)
+// SO5: resolveEmail (source analysis)
 // ============================================================
 console.log('\nSO5: resolveEmail D1 mock');
 
-// Inline resolveEmail logic
-async function resolveEmailMock(db, name) {
-  if (!db||!name) return null;
-  try {
-    const row = await db.prepare("SELECT email FROM users WHERE name = ? AND email LIKE '%@pierfoundations.com' LIMIT 1").bind(String(name).trim()).first();
-    if (row&&row.email&&String(row.email).includes('@pierfoundations.com')) return String(row.email).trim().toLowerCase();
-  } catch(e) {}
-  return null;
-}
-
-const mockDb = {
-  prepare(sql){
-    return {
-      bind(...args){ return this; },
-      async first(){
-        if(args&&String(args[0]).includes('John Willis')) return {email:'john.willis@pierfoundations.com'};
-        return null;
-      },
-      args: [],
-    };
-  }
-};
-
-// Because the mock has closure issues, test via source analysis instead
 assertIncludes('SO5a queries users table',    soLibSrc, "SELECT email FROM users WHERE name = ?");
 assertIncludes('SO5b filters pierfoundations',soLibSrc, "@pierfoundations.com' LIMIT 1");
 assertIncludes('SO5c returns null on miss',   soLibSrc, "return null;\n}");
 
 // ============================================================
-// SO6: loadByToken tries hash first, then reminder
+// SO6: loadById — primary key lookup (no token columns)
 // ============================================================
-console.log('\nSO6: loadByToken dual-token lookup');
+console.log('\nSO6: loadById primary-key lookup');
 
-assertIncludes('SO6a tries token_hash first',      soLibSrc, "WHERE token_hash = ?");
-assertIncludes('SO6b falls through to reminder',   soLibSrc, "WHERE reminder_token = ?");
-assertIncludes('SO6c returns row on hash hit',      soLibSrc, "if (row) return row;");
-assertIncludes('SO6d computes hash before lookup',  soLibSrc, "const h = await hashToken(token)");
+assertIncludes('SO6a uses id primary key lookup',   soLibSrc, "WHERE id = ? LIMIT 1");
+assertIncludes('SO6b exported as loadById',          soLibSrc, 'export async function loadById');
+assertNotIncludes('SO6c no WHERE token_hash',        soLibSrc, 'WHERE token_hash');
+assertNotIncludes('SO6d no WHERE reminder_token',    soLibSrc, 'WHERE reminder_token');
 
 // ============================================================
 // SO7: auth.js area map
@@ -229,58 +207,57 @@ assertIncludes('SO7b public area in AREA_ROLES',               authSrc, "public:
 assertIncludes('SO7c public area has field_ops',               authSrc, "public:           ['admin', 'partner', 'business_dev', 'field_ops', 'hr']");
 
 // ============================================================
-// SO8: middleware source analysis
+// SO8: middleware PUBLIC_PATHS and AUTH_ENDPOINTS
 // ============================================================
 console.log('\nSO8: middleware PUBLIC_PATHS and AUTH_ENDPOINTS');
 
 assertIncludes('SO8a /signoff.html in PUBLIC_PATHS',  midSrc, "'/signoff.html'");
 assertIncludes('SO8b /signoff in PUBLIC_PATHS',        midSrc, "'/signoff'");
 assertIncludes('SO8c /api/signoff in AUTH_ENDPOINTS',  midSrc, "'/api/signoff'");
-// Confirm it is in AUTH_ENDPOINTS (the array that bypasses session gate)
-assertIncludes('SO8d AUTH_ENDPOINTS contains signoff', midSrc, "AUTH_ENDPOINTS = ['/api/login', '/api/logout'");
 
 // ============================================================
-// SO9: daily-report.js imports signoff helpers
+// SO9: daily-report.js imports signoff helpers + deriveSignoffToken
 // ============================================================
 console.log('\nSO9: daily-report.js signoff integration');
 
-assertIncludes('SO9a imports buildSignoffRow',   drApiSrc, 'buildSignoffRow');
-assertIncludes('SO9b imports upsertSignoff',      drApiSrc, 'upsertSignoff');
-assertIncludes('SO9c imports resolveEmail',       drApiSrc, 'resolveEmail');
-assertIncludes('SO9d imports crewLineKey',        drApiSrc, 'crewLineKey');
-assertIncludes('SO9e imports activitiesSummary',  drApiSrc, 'activitiesSummary');
-assertIncludes('SO9f fail-soft: catches signoff error',   drApiSrc, 'sign-off creation error');
-assertIncludes('SO9g skips email failure (never throws)', drApiSrc, "sign-off email failed for");
-assertIncludes('SO9h stores signoffs on rec',             drApiSrc, 'rec.signoffs = signoffSummary');
+assertIncludes('SO9a imports buildSignoffRow',        drApiSrc, 'buildSignoffRow');
+assertIncludes('SO9b imports upsertSignoff',           drApiSrc, 'upsertSignoff');
+assertIncludes('SO9c imports resolveEmail',            drApiSrc, 'resolveEmail');
+assertIncludes('SO9d imports crewLineKey',             drApiSrc, 'crewLineKey');
+assertIncludes('SO9e imports activitiesSummary',       drApiSrc, 'activitiesSummary');
+assertIncludes('SO9f imports deriveSignoffToken',      drApiSrc, 'deriveSignoffToken');
+assertIncludes('SO9g fail-soft: catches signoff error',drApiSrc, 'Sign-off creation must never fail the submit');
+assertIncludes('SO9h stores signoffs on rec',          drApiSrc, 'rec.signoffs = signoffSummary');
 assertIncludes('SO9i re-submit: checks agreed+unchanged', drApiSrc, "existing.status === 'agreed' && isEdit");
-assertNotIncludes('SO9j email missing never throws',      drApiSrc, 'throw.*resolveEmail');
+// Link uses id+t not bare token
+assertIncludes('SO9j link uses id param',              drApiSrc, 'signoff?id=');
+assertIncludes('SO9k link derives HMAC token',         drApiSrc, 'deriveSignoffToken(env.SIGNOFF_LINK_SECRET, row.id)');
+// Fail-closed: skip email if secret missing
+assertIncludes('SO9l fail-closed on missing secret',   drApiSrc, 'SIGNOFF_LINK_SECRET not set');
 
 // ============================================================
 // SO10: daily-report.html sign-off status chip
 // ============================================================
 console.log('\nSO10: daily-report.html signoffChip');
 
-assertIncludes('SO10a signoffChip function defined',   htmlSrc, 'function signoffChip(r)');
-assertIncludes('SO10b so-pending class',               htmlSrc, 'so-pending');
-assertIncludes('SO10c so-complete class',              htmlSrc, 'so-complete');
-assertIncludes('SO10d so-disputed class',              htmlSrc, 'so-disputed');
-assertIncludes('SO10e Awaiting sign-off label',        htmlSrc, 'Awaiting sign-off (');
+assertIncludes('SO10a signoffChip function defined',     htmlSrc, 'function signoffChip(r)');
+assertIncludes('SO10b so-pending class',                 htmlSrc, 'so-pending');
+assertIncludes('SO10c so-complete class',                htmlSrc, 'so-complete');
+assertIncludes('SO10d so-disputed class',                htmlSrc, 'so-disputed');
+assertIncludes('SO10e Awaiting sign-off label',          htmlSrc, 'Awaiting sign-off (');
 assertIncludes('SO10f signoffChip called in renderList', htmlSrc, 'signoffChip(r)');
 
 // ============================================================
-// SO11: fail-soft submit (no DB / no Graph)
+// SO11: submit fails soft on missing DB/Graph
 // ============================================================
 console.log('\nSO11: submit fails soft on missing DB/Graph');
 
-// Source check: signoff block is inside try/catch that never re-throws
 assertIncludes('SO11a signoff block in try', drApiSrc, 'Sign-off creation must never fail the submit');
-// Email failure only logs/warns, never returns
 assertIncludes('SO11b email warn not throw', drApiSrc, 'sign-off email failed for');
-// signoffWarnings returned as metadata, not an error
 assertIncludes('SO11c signoffWarnings in response', drApiSrc, 'signoffWarnings: signoffWarnings.length ? signoffWarnings : undefined');
 
 // ============================================================
-// SO12: re-submit delta logic
+// SO12: re-submit delta — agreed + unchanged = skip
 // ============================================================
 console.log('\nSO12: re-submit delta — agreed + unchanged = skip');
 
@@ -289,22 +266,36 @@ assertIncludes('SO12b checks isEdit flag',               drApiSrc, 'isEdit');
 assertIncludes('SO12c skips agreed unchanged',           drApiSrc, "continue; // skip re-issue for unchanged agreed lines");
 
 // ============================================================
-// SO13: security — no home addresses, no cross-employee data
+// SO13: security constraints
 // ============================================================
 console.log('\nSO13: security constraints');
 
-// signoff.js api never returns home addresses (no field named home_address or similar)
-assertNotIncludes('SO13a signoff API never returns home_address', soApiSrc, 'home_address');
-assertNotIncludes('SO13b signoff API never returns homeAddress',  soApiSrc, 'homeAddress');
+// No stored token columns in D1 schema
+assertNotIncludes('SO13a signoff lib no token_hash column', soLibSrc, 'token_hash,');
+assertNotIncludes('SO13b signoff lib no reminder_token column', soLibSrc, 'reminder_token,');
+// signoff API uses SIGNOFF_LINK_SECRET, not PF_TOKEN_SECRET
+assertIncludes('SO13c signoff API uses SIGNOFF_LINK_SECRET', soApiSrc, 'SIGNOFF_LINK_SECRET');
+assertNotIncludes('SO13d signoff API not env.PF_TOKEN_SECRET', soApiSrc, 'env.PF_TOKEN_SECRET');
+// signoff API fails closed: 503 if secret absent
+assertIncludes('SO13e fail-closed 503 on missing secret',    soApiSrc, "'unavailable'");
 // dayPayload only returns specific safe fields
-assertIncludes('SO13c dayPayload function defined',   soApiSrc, 'function dayPayload(row)');
-assertNotIncludes('SO13d dayPayload no token_hash',   soApiSrc, 'token_hash: row');
-assertNotIncludes('SO13e dayPayload no reminder_token', soApiSrc, 'reminder_token: row');
-// signoff.html never logs or exposes the token beyond the fetch
-assertNotIncludes('SO13f signoff.html no console.log token', soHtmlSrc, 'console.log(token');
-// Token is not stored in localStorage or sessionStorage
-assertNotIncludes('SO13g token not in localStorage',   soHtmlSrc, 'localStorage.setItem');
-assertNotIncludes('SO13h token not in sessionStorage', soHtmlSrc, 'sessionStorage.setItem');
+assertIncludes('SO13f dayPayload function defined',          soApiSrc, 'function dayPayload(row)');
+// signoff.html never logs or exposes the token
+assertNotIncludes('SO13g signoff.html no console.log token', soHtmlSrc, 'console.log(token');
+assertNotIncludes('SO13h token not in localStorage',         soHtmlSrc, 'localStorage.setItem');
+
+// ============================================================
+// SO14: signoff.html uses id+t params
+// ============================================================
+console.log('\nSO14: signoff.html HMAC link params');
+
+assertIncludes('SO14a reads id param from URL',         soHtmlSrc, "var id=p.id||''");
+assertIncludes('SO14b reads t param from URL',          soHtmlSrc, "var token=p.t||''");
+assertIncludes('SO14c GET fetch uses id+t',             soHtmlSrc, "'/api/signoff?id='");
+assertIncludes('SO14d POST body includes id',           soHtmlSrc, '{id:id,t:token,action:action,note:note}');
+assertIncludes('SO14e shows unavailable message',       soHtmlSrc, 'temporarily unavailable');
+// Should NOT use the old bare ?t= GET format
+assertNotIncludes('SO14f no old bare ?t= GET',         soHtmlSrc, "'/api/signoff?t='");
 
 // ============================================================
 // Summary

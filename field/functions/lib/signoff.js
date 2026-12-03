@@ -1,8 +1,15 @@
 // Shared helpers for the crew sign-off system.
 //
-// Two-token design per SIGNOFF-DATA-CONTRACT.md:
-//   token_hash     = SHA-256(auth_token) hex -- never stored plain
-//   reminder_token = separate 32B random    -- stored plain for daemon use
+// HMAC link design per SIGNOFF-DATA-CONTRACT.md (revised 2026-12-03):
+//   link_token = HMAC-SHA256(key=SIGNOFF_LINK_SECRET, msg="pf-signoff-v1:" + record_id)
+//   link_url   = https://field.pierfoundations.com/signoff?id=<record_id>&t=<link_token>
+//
+// No tokens are stored in D1. The same derivation is used by Part A (Workers)
+// and Part B (server daemon) -- they always produce the same link for a given id.
+//
+// Secret: env.SIGNOFF_LINK_SECRET -- NEVER env.PF_TOKEN_SECRET.
+// PF_TOKEN_SECRET signs portal session tokens; using the same secret for sign-off
+// links would let anyone with daemon server access forge portal sessions.
 //
 // Storage: D1 table `crew_signoffs` (migration 0015_crew_signoffs.sql).
 // D1 binding: env.DB (same as daily_reports).
@@ -24,29 +31,31 @@ export function signoffId(reportId, name) {
   return 'so_' + String(reportId) + '_' + slugName(name);
 }
 
-// ---- Token generation + hashing -----------------------------------------------
+// ---- HMAC token derivation ----------------------------------------------------
 
-// Generate a 32-byte cryptographically random token, base64url encoded.
-export async function generateToken() {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  let bin = '';
-  for (const b of bytes) bin += String.fromCharCode(b);
-  return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=/g, '');
-}
-
-// SHA-256 of a token, returned as a lowercase hex string.
-export async function hashToken(token) {
-  const enc = new TextEncoder().encode(String(token));
-  const buf = await crypto.subtle.digest('SHA-256', enc);
-  return Array.from(new Uint8Array(buf))
+// Derive the sign-off link token for a given record ID.
+// Uses Web Crypto HMAC-SHA256 with the SIGNOFF_LINK_SECRET.
+// Returns a lowercase hex string.
+// Throws if secret is falsy -- callers must check env.SIGNOFF_LINK_SECRET before calling.
+export async function deriveSignoffToken(secret, recordId) {
+  const enc = new TextEncoder();
+  const msg = enc.encode('pf-signoff-v1:' + String(recordId));
+  const key = await crypto.subtle.importKey(
+    'raw',
+    enc.encode(String(secret)),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign'],
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, msg);
+  return Array.from(new Uint8Array(sig))
     .map((b) => b.toString(16).padStart(2, '0'))
     .join('');
 }
 
-// Constant-time comparison of two ASCII strings (both hex hashes).
+// Constant-time comparison of two hex strings.
 // Returns true only if equal; false if different or if either is empty.
-export function tokenHashEq(a, b) {
+export function signoffTokenEq(a, b) {
   if (!a || !b || a.length !== b.length) return false;
   let diff = 0;
   for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
@@ -149,8 +158,9 @@ export async function resolveEmail(db, name) {
 // ---- Sign-off record factory --------------------------------------------------
 
 // Build a complete D1 insert row for a crew member.
-// auth_token = raw token (goes in the email URL); only token_hash is stored.
-// Returns { row, auth_token } where auth_token is the value to embed in the URL.
+// No tokens are stored -- the link token is derived on demand by callers
+// using deriveSignoffToken(env.SIGNOFF_LINK_SECRET, row.id).
+// Returns the row object (NOT wrapped in { row, auth_token }).
 export async function buildSignoffRow({
   reportId,
   reportDate,
@@ -160,11 +170,8 @@ export async function buildSignoffRow({
   travelEntries, // rec.travel array
   production,    // rec.production array
 }) {
-  const auth_token     = await generateToken();
-  const reminder_token = await generateToken();
-  const token_hash     = await hashToken(auth_token);
-  const id             = signoffId(reportId, employeeName);
-  const nowIso         = new Date().toISOString();
+  const id     = signoffId(reportId, employeeName);
+  const nowIso = new Date().toISOString();
 
   // Find this crew member's row
   const cm = Array.isArray(crew)
@@ -176,34 +183,29 @@ export async function buildSignoffRow({
   const onsiteOt    = onsiteHours != null ? Math.max(0, onsiteHours - 8) : null;
 
   return {
-    auth_token,         // NOT stored in D1; caller embeds in email URL
-    row: {
-      id,
-      report_id:      reportId,
-      report_date:    reportDate,
-      employee_name:  String(employeeName).trim(),
-      employee_email: employeeEmail || '',
-      token_hash,
-      reminder_token,
-      status:         'pending',
-      note:           '',
-      signed_at:      null,
-      created_at:     nowIso,
-      updated_at:     nowIso,
-      onsite_hours:   onsiteHours,
-      onsite_reg:     onsiteReg,
-      onsite_ot:      onsiteOt,
-      drive_hours:    driveHoursForEmployee(travelEntries, employeeName),
-      per_diem:       cm && cm.perDiem ? 1 : 0,
-      job_number:     '',           // set by caller from rec.projectId
-      cost_code:      cm ? String(cm.costCode || '') : '',
-      activities:     activitiesSummary(production),
-      start_time:     cm ? String(cm.start || '') : '',
-      end_time:       cm ? String(cm.end || '') : '',
-      travel_desc:    travelDescForEmployee(travelEntries, employeeName),
-      exported:       0,
-      export_week:    null,
-    },
+    id,
+    report_id:      reportId,
+    report_date:    reportDate,
+    employee_name:  String(employeeName).trim(),
+    employee_email: employeeEmail || '',
+    status:         'pending',
+    note:           '',
+    signed_at:      null,
+    created_at:     nowIso,
+    updated_at:     nowIso,
+    onsite_hours:   onsiteHours,
+    onsite_reg:     onsiteReg,
+    onsite_ot:      onsiteOt,
+    drive_hours:    driveHoursForEmployee(travelEntries, employeeName),
+    per_diem:       cm && cm.perDiem ? 1 : 0,
+    job_number:     '',           // set by caller from rec.projectId
+    cost_code:      cm ? String(cm.costCode || '') : '',
+    activities:     activitiesSummary(production),
+    start_time:     cm ? String(cm.start || '') : '',
+    end_time:       cm ? String(cm.end || '') : '',
+    travel_desc:    travelDescForEmployee(travelEntries, employeeName),
+    exported:       0,
+    export_week:    null,
   };
 }
 
@@ -214,7 +216,7 @@ export async function upsertSignoff(db, row) {
   await db.prepare(`
     INSERT OR REPLACE INTO crew_signoffs (
       id, report_id, report_date, employee_name, employee_email,
-      token_hash, reminder_token, status, note, signed_at,
+      status, note, signed_at,
       created_at, updated_at,
       onsite_hours, onsite_reg, onsite_ot, drive_hours,
       per_diem, job_number, cost_code, activities,
@@ -222,7 +224,7 @@ export async function upsertSignoff(db, row) {
       exported, export_week
     ) VALUES (
       ?, ?, ?, ?, ?,
-      ?, ?, ?, ?, ?,
+      ?, ?, ?,
       ?, ?,
       ?, ?, ?, ?,
       ?, ?, ?, ?,
@@ -230,45 +232,29 @@ export async function upsertSignoff(db, row) {
       ?, ?
     )
   `).bind(
-    row.id,            row.report_id,     row.report_date,  row.employee_name, row.employee_email,
-    row.token_hash,    row.reminder_token, row.status,      row.note,          row.signed_at,
-    row.created_at,    row.updated_at,
-    row.onsite_hours,  row.onsite_reg,    row.onsite_ot,    row.drive_hours,
-    row.per_diem,      row.job_number,    row.cost_code,    row.activities,
-    row.start_time,    row.end_time,      row.travel_desc,
-    row.exported,      row.export_week
+    row.id,           row.report_id,  row.report_date, row.employee_name, row.employee_email,
+    row.status,       row.note,       row.signed_at,
+    row.created_at,   row.updated_at,
+    row.onsite_hours, row.onsite_reg, row.onsite_ot,   row.drive_hours,
+    row.per_diem,     row.job_number, row.cost_code,   row.activities,
+    row.start_time,   row.end_time,   row.travel_desc,
+    row.exported,     row.export_week
   ).run();
 }
 
-// Load a sign-off row by token: tries SHA-256(token) as token_hash first,
-// then tries reminder_token equality. Returns the row or null.
-export async function loadByToken(db, token) {
-  if (!db || !token) return null;
-  const h = await hashToken(token);
-
-  // Try initial link (hashed lookup).
+// Load a sign-off row by primary key (record id).
+export async function loadById(db, id) {
+  if (!db || !id) return null;
   try {
     const row = await db
-      .prepare('SELECT * FROM crew_signoffs WHERE token_hash = ?')
-      .bind(h)
+      .prepare('SELECT * FROM crew_signoffs WHERE id = ? LIMIT 1')
+      .bind(String(id))
       .first();
-    if (row) return row;
+    return row || null;
   } catch (e) {
-    console.warn('[signoff] token_hash lookup error:', e && e.message);
+    console.warn('[signoff] loadById error:', e && e.message);
+    return null;
   }
-
-  // Try reminder link (plain equality).
-  try {
-    const row = await db
-      .prepare('SELECT * FROM crew_signoffs WHERE reminder_token = ?')
-      .bind(String(token))
-      .first();
-    if (row) return row;
-  } catch (e) {
-    console.warn('[signoff] reminder_token lookup error:', e && e.message);
-  }
-
-  return null;
 }
 
 // Update a sign-off row to agreed or disputed.

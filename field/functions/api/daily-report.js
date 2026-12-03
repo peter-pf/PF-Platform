@@ -70,6 +70,7 @@ import { resolveMailingList, resolveMailingListWithNames } from '../lib/mailing-
 import {
   buildSignoffRow, upsertSignoff, resolveEmail,
   loadSignoffsByReport, crewLineKey, activitiesSummary,
+  deriveSignoffToken,
 } from '../lib/signoff.js';
 
 // ===========================================================================
@@ -792,7 +793,7 @@ export async function onRequestPost(context) {
           }
 
           // Build the sign-off record.
-          const { row, auth_token } = await buildSignoffRow({
+          const row = await buildSignoffRow({
             reportId:      rec.id,
             reportDate:    rec.date,
             employeeName:  name,
@@ -817,7 +818,15 @@ export async function onRequestPost(context) {
               })(rec.date);
               const jobDisplay = rec.projectName || rec.projectId || '';
               const subject = `Please confirm your hours - ${dateDisplay} ${jobDisplay}`.trim();
-              const link = `${FIELD_HOST}/signoff?t=${encodeURIComponent(auth_token)}`;
+              const linkToken = env.SIGNOFF_LINK_SECRET
+                ? await deriveSignoffToken(env.SIGNOFF_LINK_SECRET, row.id)
+                : null;
+              if (!linkToken) {
+                console.warn('[daily-report] SIGNOFF_LINK_SECRET not set — sign-off email skipped for', name);
+                signoffWarnings.push(`Sign-off email to "${name}" skipped: SIGNOFF_LINK_SECRET not configured.`);
+                continue;
+              }
+              const link = `${FIELD_HOST}/signoff?id=${encodeURIComponent(row.id)}&t=${encodeURIComponent(linkToken)}`;
               const body = [
                 `Hi ${name},`,
                 '',

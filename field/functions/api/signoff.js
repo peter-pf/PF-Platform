@@ -1,23 +1,24 @@
 // Cloudflare Pages Function -- /api/signoff
 //
-// PUBLIC endpoint (no session required). Authenticated by a per-employee,
-// per-day token that was emailed to the employee when their report was submitted.
+// PUBLIC endpoint (no session required). Authenticated by an HMAC-derived link
+// token (see SIGNOFF-DATA-CONTRACT.md). No tokens are stored in D1.
 //
-// Two-token design (see SIGNOFF-DATA-CONTRACT.md):
-//   Initial link token  -> SHA-256 stored as token_hash in crew_signoffs
-//   Reminder link token -> stored plain as reminder_token (daemon reads it)
+// Link format: /signoff?id=<record_id>&t=<hmac_hex>
+//   t = HMAC-SHA256(key=SIGNOFF_LINK_SECRET, msg="pf-signoff-v1:" + record_id)
 //
-// GET  /api/signoff?t=<token>
+// SIGNOFF_LINK_SECRET is a dedicated CF Pages secret -- never PF_TOKEN_SECRET.
+// If SIGNOFF_LINK_SECRET is not configured, the endpoint fails closed (503
+// "link unavailable") -- employees see a clear message rather than a silent failure.
+//
+// GET  /api/signoff?id=<id>&t=<token>
 //   Returns the employee's day data (onsite hours, travel, per diem, activities).
 //   Shows ONLY that employee's own day. Never exposes another employee's data,
 //   home addresses, or financial information.
-//   Responses: 200 (pending), 200 (already actioned), 404 (token not found).
 //
 // POST /api/signoff
-//   Body: { token, action: 'agreed'|'disputed', note: '' }
+//   Body: { id, action: 'agreed'|'disputed', note: '' }
 //   Updates D1 and the daily report KV record.
 //   Dispute: emails the report submitter + cc all 3 owners.
-//   Rate-limiting: D1 handles natural rate-limiting via unique tokens.
 //
 // RBAC: exempt from session auth (see _middleware.js PUBLIC_PATHS / AUTH_ENDPOINTS
 //       and areaForPath '/api/signoff' -> 'public').
@@ -25,7 +26,7 @@
 import { graphConfigured, getGraphToken } from '../lib/graph.js';
 import { loadReportById, upsertReport }   from '../lib/daily-report-store.js';
 import {
-  loadByToken, updateSignoff,
+  loadById, updateSignoff, deriveSignoffToken, signoffTokenEq,
 } from '../lib/signoff.js';
 
 const OWNERS = [
@@ -62,7 +63,7 @@ function fmtDate(d) {
 }
 
 // Build the public day-data payload (safe subset of the sign-off row).
-// Never includes token_hash, reminder_token, or any financial data.
+// Never includes any token material or financial data.
 function dayPayload(row) {
   return {
     employeeName: row.employee_name,
@@ -82,7 +83,7 @@ function dayPayload(row) {
 }
 
 // Send a plain-text email via Graph sendMail AS peter@.
-async function sendEmail(token, { to, cc, subject, body }) {
+async function sendEmail(gToken, { to, cc, subject, body }) {
   const toRecipients = (Array.isArray(to) ? to : [to]).map((a) => ({
     emailAddress: { address: a },
   }));
@@ -98,7 +99,7 @@ async function sendEmail(token, { to, cc, subject, body }) {
   const url  = `${GRAPH}/users/${encodeURIComponent(MAIL_FROM)}/sendMail`;
   const resp = await fetch(url, {
     method:  'POST',
-    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    headers: { Authorization: `Bearer ${gToken}`, 'Content-Type': 'application/json' },
     body:    JSON.stringify({ message, saveToSentItems: true }),
   });
   if (resp.status !== 202) {
@@ -128,32 +129,57 @@ async function patchReportSignoffSummary(env, reportId, employeeName, newStatus)
   }
 }
 
+// Verify the HMAC token for a record ID. Returns true if valid, false otherwise.
+// Fails closed: returns false if SIGNOFF_LINK_SECRET is absent.
+async function verifyToken(env, recordId, suppliedToken) {
+  if (!env.SIGNOFF_LINK_SECRET || !recordId || !suppliedToken) return false;
+  try {
+    const expected = await deriveSignoffToken(env.SIGNOFF_LINK_SECRET, recordId);
+    return signoffTokenEq(suppliedToken, expected);
+  } catch (e) {
+    console.warn('[signoff] verifyToken error:', e && e.message);
+    return false;
+  }
+}
+
 // ---- GET handler --------------------------------------------------------------
 export async function onRequestGet(context) {
   const { request, env } = context;
-  const url   = new URL(request.url);
-  const token = url.searchParams.get('t') || '';
+  const url = new URL(request.url);
+  const id  = s(url.searchParams.get('id') || '', 200);
+  const t   = s(url.searchParams.get('t')  || '', 256);
 
-  if (!token || token.length > 256) {
-    return json({ status: 'invalid', message: 'Missing or invalid token.' }, 400);
+  // Fail closed: secret not configured.
+  if (!env.SIGNOFF_LINK_SECRET) {
+    return json({ status: 'unavailable', message: 'Sign-off link is not available.' }, 503);
+  }
+
+  if (!id || !t) {
+    return json({ status: 'invalid', message: 'Missing or invalid sign-off link.' }, 400);
   }
 
   if (!env.DB) {
     return json({ status: 'error', message: 'Sign-off service not available.' }, 503);
   }
 
-  const row = await loadByToken(env.DB, token);
+  const row = await loadById(env.DB, id);
   if (!row) {
-    return json({ status: 'not_found', message: 'Sign-off link not found or already used.' }, 404);
+    // Don't reveal whether the id exists before token check; always 404.
+    return json({ status: 'not_found', message: 'Sign-off link not found or has expired.' }, 404);
+  }
+
+  // Verify HMAC after loading (constant-time compare).
+  if (!await verifyToken(env, id, t)) {
+    return json({ status: 'not_found', message: 'Sign-off link not found or has expired.' }, 404);
   }
 
   if (row.status !== 'pending') {
     return json({
-      ok:     true,
-      status: row.status,       // 'agreed' or 'disputed'
-      note:   row.note || '',
+      ok:       true,
+      status:   row.status,       // 'agreed' or 'disputed'
+      note:     row.note || '',
       signedAt: row.signed_at,
-      day:    dayPayload(row),
+      day:      dayPayload(row),
     });
   }
 
@@ -164,6 +190,11 @@ export async function onRequestGet(context) {
 export async function onRequestPost(context) {
   const { request, env } = context;
 
+  // Fail closed: secret not configured.
+  if (!env.SIGNOFF_LINK_SECRET) {
+    return json({ status: 'unavailable', message: 'Sign-off link is not available.' }, 503);
+  }
+
   const text = await request.text().catch(() => '');
   if (!text || text.length > 4096) {
     return json({ status: 'error', message: 'Invalid request.' }, 400);
@@ -173,12 +204,13 @@ export async function onRequestPost(context) {
   try { body = JSON.parse(text); }
   catch { return json({ status: 'error', message: 'Invalid JSON.' }, 400); }
 
-  const token  = s(body && body.token, 256);
+  const id     = s(body && body.id,     200);
+  const t      = s(body && body.t,      256);
   const action = s(body && body.action, 20);
-  const note   = s(body && body.note, 2000);
+  const note   = s(body && body.note,   2000);
 
-  if (!token) {
-    return json({ status: 'error', message: 'token is required.' }, 400);
+  if (!id || !t) {
+    return json({ status: 'error', message: 'id and t are required.' }, 400);
   }
   if (action !== 'agreed' && action !== 'disputed') {
     return json({ status: 'error', message: "action must be 'agreed' or 'disputed'." }, 400);
@@ -191,14 +223,20 @@ export async function onRequestPost(context) {
     return json({ status: 'error', message: 'Sign-off service not available.' }, 503);
   }
 
-  const row = await loadByToken(env.DB, token);
+  const row = await loadById(env.DB, id);
   if (!row) {
     return json({ status: 'not_found', message: 'Sign-off link not found.' }, 404);
   }
+
+  // Verify HMAC (constant-time).
+  if (!await verifyToken(env, id, t)) {
+    return json({ status: 'not_found', message: 'Sign-off link not found.' }, 404);
+  }
+
   if (row.status !== 'pending') {
     return json({
-      status: 'already_actioned',
-      message: 'This sign-off has already been completed.',
+      status:         'already_actioned',
+      message:        'This sign-off has already been completed.',
       existingStatus: row.status,
     }, 409);
   }
@@ -239,7 +277,7 @@ export async function onRequestPost(context) {
         ? OWNERS.filter((o) => o !== submitterEmail)
         : [];
 
-      const subject = `Sign-off dispute: ${row.employee_name} - ${dateDisplay} ${jobDisplay}`;
+      const subject  = `Sign-off dispute: ${row.employee_name} - ${dateDisplay} ${jobDisplay}`;
       const bodyText = [
         `${row.employee_name} has flagged an issue with their hours for ${dateDisplay} on job ${jobDisplay}.`,
         '',

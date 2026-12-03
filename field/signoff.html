@@ -115,7 +115,7 @@
       +'</div>';
   }
 
-  function showForm(data, token){
+  function showForm(data, id, token){
     document.getElementById('loading').style.display='none';
     var app=document.getElementById('app');
     app.style.display='block';
@@ -138,7 +138,7 @@
       +'</div>';
 
     document.getElementById('btnAgree').addEventListener('click',function(){
-      submit(token,'agreed','');
+      submit(id,token,'agreed','');
     });
     document.getElementById('btnDispute').addEventListener('click',function(){
       var box=document.getElementById('disputeBox');
@@ -147,7 +147,7 @@
     document.getElementById('btnSubmitDispute').addEventListener('click',function(){
       var note=document.getElementById('disputeNote').value.trim();
       if(!note){setMsg('Please describe the issue before submitting.');return;}
-      submit(token,'disputed',note);
+      submit(id,token,'disputed',note);
     });
   }
 
@@ -163,13 +163,13 @@
     });
   }
 
-  function submit(token, action, note){
+  function submit(id, token, action, note){
     setButtons(true);
     setMsg('Submitting...');
     fetch('/api/signoff',{
       method:'POST',
       headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({token:token,action:action,note:note}),
+      body:JSON.stringify({id:id,t:token,action:action,note:note}),
     }).then(function(r){return r.json();}).then(function(d){
       if(d.ok){
         var app=document.getElementById('app');
@@ -190,16 +190,18 @@
 
   // --- main ---
   var p=params();
+  var id=p.id||'';
   var token=p.t||'';
-  if(!token){showError('Invalid or missing confirmation link.');return;}
+  if(!id||!token){showError('Invalid or missing confirmation link.');return;}
 
-  fetch('/api/signoff?t='+encodeURIComponent(token))
+  fetch('/api/signoff?id='+encodeURIComponent(id)+'&t='+encodeURIComponent(token))
     .then(function(r){return r.json();})
     .then(function(d){
       if(!d||d.status==='not_found'){showError('This confirmation link was not found or has expired.');return;}
+      if(d.status==='unavailable'){showError('Sign-off links are temporarily unavailable. Please contact your supervisor.');return;}
       if(d.status==='invalid'||d.status==='error'){showError(d.message||'An error occurred.');return;}
       if(d.status!=='pending'){showAlreadyDone(d);return;}
-      showForm(d, token);
+      showForm(d, id, token);
     })
     .catch(function(){
       showError('Could not load your confirmation link. Please check your connection and try again.');
