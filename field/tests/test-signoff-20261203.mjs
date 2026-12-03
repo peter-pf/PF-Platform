@@ -155,13 +155,46 @@ assertIncludes('SO2e returns hex string',                  soLibSrc, "toString(1
 assertIncludes('SO2f exported as deriveSignoffToken',      soLibSrc, 'export async function deriveSignoffToken');
 
 // ============================================================
-// SO3: signoffTokenEq constant-time compare
+// SO3: verifySignoffToken constant-time (crypto.subtle.verify)
 // ============================================================
-console.log('\nSO3: signoffTokenEq constant-time compare');
+console.log('\nSO3: verifySignoffToken constant-time compare');
 
-assertIncludes('SO3a uses XOR bitwise compare', soLibSrc, 'diff |= a.charCodeAt(i) ^ b.charCodeAt(i)');
-assertIncludes('SO3b returns false for diff lengths', soLibSrc, '!a || !b || a.length !== b.length');
-assertIncludes('SO3c exported as signoffTokenEq', soLibSrc, 'export function signoffTokenEq');
+assertIncludes('SO3a uses crypto.subtle.verify (native constant-time HMAC)', soLibSrc, 'crypto.subtle.verify');
+assertIncludes('SO3b rejects wrong-length hex immediately',   soLibSrc, 'suppliedHex.length !== 64');
+assertIncludes('SO3c returns false on any error (never throws)', soLibSrc, "console.warn('[signoff] verifySignoffToken error");
+assertIncludes('SO3d exported as verifySignoffToken',          soLibSrc, 'export async function verifySignoffToken');
+
+// Cross-language test: the same HMAC-SHA256("pf-signoff-v1:" + id, "testsecret") computed by
+// Python crew_signoff_lib.derive_link_token and Node.js Web Crypto must agree.
+// Python output verified by running:
+//   python3 -c "import sys;sys.path.insert(0,'/home/aiciv/tools');
+//               from crew_signoff_lib import derive_link_token as d;
+//               print(d('so_dr_abc123_john_willis','testsecret'))"
+const CROSS_LANG_ID     = 'so_dr_abc123_john_willis';
+const CROSS_LANG_SECRET = 'testsecret';
+const CROSS_LANG_HEX    = 'cf1c791120dddadf5951f9029f8cf1f5b01a30a831c195fbf6f10d34b549651a';
+
+{
+  const enc = new TextEncoder();
+  const msg = enc.encode('pf-signoff-v1:' + CROSS_LANG_ID);
+  const keyMat = enc.encode(CROSS_LANG_SECRET);
+  const key = await crypto.subtle.importKey('raw', keyMat, {name:'HMAC',hash:'SHA-256'}, false, ['sign']);
+  const sigBuf = await crypto.subtle.sign('HMAC', key, msg);
+  const jsHex = Array.from(new Uint8Array(sigBuf)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  assertEq('SO3e cross-language JS hex matches Python output', jsHex, CROSS_LANG_HEX);
+
+  // Also verify with crypto.subtle.verify (the same path used in verifySignoffToken)
+  const sigBytes = new Uint8Array(CROSS_LANG_HEX.match(/.{2}/g).map(h=>parseInt(h,16)));
+  const keyV = await crypto.subtle.importKey('raw', keyMat, {name:'HMAC',hash:'SHA-256'}, false, ['verify']);
+  const verified = await crypto.subtle.verify('HMAC', keyV, sigBytes, msg);
+  assert('SO3f crypto.subtle.verify confirms correct token', verified === true);
+
+  // A wrong token must fail verify
+  const badBytes = new Uint8Array(sigBytes);
+  badBytes[0] ^= 0x01;
+  const badVerified = await crypto.subtle.verify('HMAC', keyV, badBytes, msg);
+  assert('SO3g crypto.subtle.verify rejects tampered token', badVerified === false);
+}
 
 // ============================================================
 // SO4: buildSignoffRow shape — no stored tokens
@@ -179,6 +212,37 @@ assertNotIncludes('SO4f no reminder_token in upsert', soLibSrc, 'reminder_token,
 assertNotIncludes('SO4g buildSignoffRow no auth_token return', soLibSrc, 'auth_token,');
 
 // ============================================================
+// SO4b: upsertSignoff columns match 0015 migration exactly
+// ============================================================
+console.log('\nSO4b: upsertSignoff column list vs 0015_crew_signoffs.sql');
+
+{
+  // Columns in the CREATE TABLE from 0015 (order matches declaration).
+  const MIGRATION_COLS = [
+    'id','report_id','report_date','employee_name','employee_email',
+    'status','note','signed_at',
+    'created_at','updated_at',
+    'onsite_hours','onsite_reg','onsite_ot','drive_hours',
+    'per_diem','job_number','cost_code','activities',
+    'start_time','end_time','travel_desc',
+    'exported','export_week',
+  ];
+  // Extract column list from INSERT OR REPLACE in upsertSignoff.
+  const insertMatch = soLibSrc.match(/INSERT OR REPLACE INTO crew_signoffs \(([^)]+)\)/s);
+  assert('SO4b-0 upsertSignoff INSERT found in source', !!insertMatch);
+  if (insertMatch) {
+    const cols = insertMatch[1].split(/[\s,]+/).filter(Boolean);
+    assertEq('SO4b-1 column count matches migration', cols.length, MIGRATION_COLS.length);
+    for (const c of MIGRATION_COLS) {
+      assert('SO4b-2 column present: ' + c, cols.includes(c), c + ' missing from INSERT');
+    }
+    // No token columns
+    assert('SO4b-3 no token_hash column',    !cols.includes('token_hash'));
+    assert('SO4b-4 no reminder_token column', !cols.includes('reminder_token'));
+  }
+}
+
+// ============================================================
 // SO5: resolveEmail (source analysis)
 // ============================================================
 console.log('\nSO5: resolveEmail D1 mock');
@@ -188,14 +252,19 @@ assertIncludes('SO5b filters pierfoundations',soLibSrc, "@pierfoundations.com' L
 assertIncludes('SO5c returns null on miss',   soLibSrc, "return null;\n}");
 
 // ============================================================
-// SO6: loadById — primary key lookup (no token columns)
+// SO6: loadById — primary key lookup; API uses verifySignoffToken not signoffTokenEq
 // ============================================================
-console.log('\nSO6: loadById primary-key lookup');
+console.log('\nSO6: loadById + verifySignoffToken in API');
 
-assertIncludes('SO6a uses id primary key lookup',   soLibSrc, "WHERE id = ? LIMIT 1");
-assertIncludes('SO6b exported as loadById',          soLibSrc, 'export async function loadById');
-assertNotIncludes('SO6c no WHERE token_hash',        soLibSrc, 'WHERE token_hash');
-assertNotIncludes('SO6d no WHERE reminder_token',    soLibSrc, 'WHERE reminder_token');
+assertIncludes('SO6a uses id primary key lookup',       soLibSrc, "WHERE id = ? LIMIT 1");
+assertIncludes('SO6b exported as loadById',              soLibSrc, 'export async function loadById');
+assertNotIncludes('SO6c no WHERE token_hash',            soLibSrc, 'WHERE token_hash');
+assertNotIncludes('SO6d no WHERE reminder_token',        soLibSrc, 'WHERE reminder_token');
+assertIncludes('SO6e API imports verifySignoffToken',    soApiSrc, 'verifySignoffToken');
+assertNotIncludes('SO6f API no signoffTokenEq import',   soApiSrc, 'signoffTokenEq');
+// API returns 403 (not 404) for bad token
+assertIncludes('SO6g bad token = 403',                   soApiSrc, "status: 'forbidden'");
+assertNotIncludes('SO6h no 404 for bad token',           soApiSrc, "'not_found', message: 'Sign-off link not found or has expired'");
 
 // ============================================================
 // SO7: auth.js area map
@@ -278,6 +347,8 @@ assertIncludes('SO13c signoff API uses SIGNOFF_LINK_SECRET', soApiSrc, 'SIGNOFF_
 assertNotIncludes('SO13d signoff API not env.PF_TOKEN_SECRET', soApiSrc, 'env.PF_TOKEN_SECRET');
 // signoff API fails closed: 503 if secret absent
 assertIncludes('SO13e fail-closed 503 on missing secret',    soApiSrc, "'unavailable'");
+// signoff API uses crypto.subtle.verify for constant-time compare (via verifySignoffToken)
+assertIncludes('SO13i verifySignoffToken uses subtle.verify', soLibSrc, 'crypto.subtle.verify');
 // dayPayload only returns specific safe fields
 assertIncludes('SO13f dayPayload function defined',          soApiSrc, 'function dayPayload(row)');
 // signoff.html never logs or exposes the token

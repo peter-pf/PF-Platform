@@ -26,7 +26,7 @@
 import { graphConfigured, getGraphToken } from '../lib/graph.js';
 import { loadReportById, upsertReport }   from '../lib/daily-report-store.js';
 import {
-  loadById, updateSignoff, deriveSignoffToken, signoffTokenEq,
+  loadById, updateSignoff, verifySignoffToken,
 } from '../lib/signoff.js';
 
 const OWNERS = [
@@ -129,17 +129,10 @@ async function patchReportSignoffSummary(env, reportId, employeeName, newStatus)
   }
 }
 
-// Verify the HMAC token for a record ID. Returns true if valid, false otherwise.
-// Fails closed: returns false if SIGNOFF_LINK_SECRET is absent.
-async function verifyToken(env, recordId, suppliedToken) {
-  if (!env.SIGNOFF_LINK_SECRET || !recordId || !suppliedToken) return false;
-  try {
-    const expected = await deriveSignoffToken(env.SIGNOFF_LINK_SECRET, recordId);
-    return signoffTokenEq(suppliedToken, expected);
-  } catch (e) {
-    console.warn('[signoff] verifyToken error:', e && e.message);
-    return false;
-  }
+// Generic 403 for any authentication failure (bad id, bad token, record not found).
+// Using a uniform message prevents enumeration of valid record IDs.
+function forbidden() {
+  return json({ status: 'forbidden', message: 'Sign-off link not found or invalid.' }, 403);
 }
 
 // ---- GET handler --------------------------------------------------------------
@@ -155,22 +148,22 @@ export async function onRequestGet(context) {
   }
 
   if (!id || !t) {
-    return json({ status: 'invalid', message: 'Missing or invalid sign-off link.' }, 400);
+    return forbidden();
   }
 
   if (!env.DB) {
     return json({ status: 'error', message: 'Sign-off service not available.' }, 503);
   }
 
-  const row = await loadById(env.DB, id);
-  if (!row) {
-    // Don't reveal whether the id exists before token check; always 404.
-    return json({ status: 'not_found', message: 'Sign-off link not found or has expired.' }, 404);
+  // Verify HMAC first (constant-time via crypto.subtle.verify).
+  // Do this before the DB lookup to avoid timing oracle on id existence.
+  if (!await verifySignoffToken(env.SIGNOFF_LINK_SECRET, id, t)) {
+    return forbidden();
   }
 
-  // Verify HMAC after loading (constant-time compare).
-  if (!await verifyToken(env, id, t)) {
-    return json({ status: 'not_found', message: 'Sign-off link not found or has expired.' }, 404);
+  const row = await loadById(env.DB, id);
+  if (!row) {
+    return forbidden();
   }
 
   if (row.status !== 'pending') {
@@ -210,7 +203,7 @@ export async function onRequestPost(context) {
   const note   = s(body && body.note,   2000);
 
   if (!id || !t) {
-    return json({ status: 'error', message: 'id and t are required.' }, 400);
+    return forbidden();
   }
   if (action !== 'agreed' && action !== 'disputed') {
     return json({ status: 'error', message: "action must be 'agreed' or 'disputed'." }, 400);
@@ -223,14 +216,14 @@ export async function onRequestPost(context) {
     return json({ status: 'error', message: 'Sign-off service not available.' }, 503);
   }
 
-  const row = await loadById(env.DB, id);
-  if (!row) {
-    return json({ status: 'not_found', message: 'Sign-off link not found.' }, 404);
+  // Verify HMAC first (constant-time via crypto.subtle.verify).
+  if (!await verifySignoffToken(env.SIGNOFF_LINK_SECRET, id, t)) {
+    return forbidden();
   }
 
-  // Verify HMAC (constant-time).
-  if (!await verifyToken(env, id, t)) {
-    return json({ status: 'not_found', message: 'Sign-off link not found.' }, 404);
+  const row = await loadById(env.DB, id);
+  if (!row) {
+    return forbidden();
   }
 
   if (row.status !== 'pending') {

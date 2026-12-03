@@ -53,13 +53,38 @@ export async function deriveSignoffToken(secret, recordId) {
     .join('');
 }
 
-// Constant-time comparison of two hex strings.
-// Returns true only if equal; false if different or if either is empty.
-export function signoffTokenEq(a, b) {
-  if (!a || !b || a.length !== b.length) return false;
-  let diff = 0;
-  for (let i = 0; i < a.length; i++) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
-  return diff === 0;
+// Verify a sign-off link token for a given record ID using crypto.subtle.verify,
+// which performs a natively constant-time HMAC comparison.
+// Returns true if the supplied hex token matches the HMAC; false otherwise.
+// Returns false (not throws) on any error so callers always get a boolean.
+export async function verifySignoffToken(secret, recordId, suppliedHex) {
+  if (!secret || !recordId || !suppliedHex) return false;
+  // SHA-256 HMAC hex is always exactly 64 chars; reject immediately otherwise.
+  if (typeof suppliedHex !== 'string' || suppliedHex.length !== 64) return false;
+  try {
+    // Decode the supplied hex to raw bytes.
+    const sigBytes = new Uint8Array(
+      suppliedHex.match(/.{2}/g).map((h) => parseInt(h, 16))
+    );
+    const enc = new TextEncoder();
+    const key = await crypto.subtle.importKey(
+      'raw',
+      enc.encode(String(secret)),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['verify'],
+    );
+    // crypto.subtle.verify is natively constant-time for HMAC.
+    return await crypto.subtle.verify(
+      'HMAC',
+      key,
+      sigBytes,
+      enc.encode('pf-signoff-v1:' + String(recordId)),
+    );
+  } catch (e) {
+    console.warn('[signoff] verifySignoffToken error:', e && e.message);
+    return false;
+  }
 }
 
 // ---- Activities summary -------------------------------------------------------
