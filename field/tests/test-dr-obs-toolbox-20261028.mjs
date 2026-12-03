@@ -367,9 +367,9 @@ assertNotIncludes('K9: toolbox-talk-doc.js has no en dashes', ttDocSrc, EN);
 assertNotIncludes('K10: toolbox-talk-store.js has no em dashes', ttStoreSrc, EM);
 assertNotIncludes('K11: toolbox-talk-store.js has no en dashes', ttStoreSrc, EN);
 
-// K12: DR new comment uses hyphen not em dash
-assertIncludes('K12: DR crew comment uses hyphen not em dash',
-  drDocSrc, '// ---- crew (name + cost code ONLY - hours');
+// K12: DR crew comment still present (updated 2026-12-03 to include costCode in PDF)
+assertIncludes('K12: DR crew comment present in daily-report-doc.js',
+  drDocSrc, '// ---- crew (name + cost code');
 
 // ============================================================
 // L. Verifier hardening (b7eaac2+1)
@@ -508,8 +508,9 @@ console.log('\n// N: Derek 10/29 changes');
 // N1-N2: DR PDF crew — cost code removed from display
 assert('N1: DR PDF crew label uses c.name only (no cost code in parentheses)',
   drDocSrc.includes('label: c.name,') && !drDocSrc.includes('`${c.name}  (${c.costCode})`'));
-assert('N2: DR PDF crew comment notes cost code kept in data not PDF',
-  drDocSrc.includes('cost code kept in data'));
+// N2: cost code is NOW shown in the PDF crew table (Brad 2026-12-03); comment updated accordingly.
+assert('N2: DR PDF crew section references costCode in PDF',
+  drDocSrc.includes('costCode added to PDF'));
 
 // N3-N7: PDF header — brandHeader shrink-to-fit; subtitle removed 2026-10-29 per Derek
 assertIncludes('N3: pdf.js brandHeader uses shrink-to-fit (TITLE_MAX to TITLE_MIN)', pdfSrc, 'TITLE_MIN');

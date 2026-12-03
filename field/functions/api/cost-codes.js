@@ -1,9 +1,10 @@
 // Cloudflare Pages Function -- /api/cost-codes
-// Returns PF QuickBooks cost codes for field use: 5000-5600 (Job Expenses)
-// and 7500-7635 (Non-Job Materials & Equipment + Personnel Travel - Non Job).
+// Returns PF QuickBooks cost codes for field use: 5000-5600 (Job Expenses),
+// 6700 (Field Payroll), and 7500-7635 (Non-Job Materials & Equipment +
+// Personnel Travel - Non Job).
 //
 // Auth: any signed-in user (field_ops area). No role split — all authenticated
-// users receive the same 50 codes. Nothing sensitive remains in this set.
+// users receive the same 52 codes. Nothing sensitive remains in this set.
 //
 // RESPONSE:
 //   { ok: true, codes: [...], total: 50, role: "<role>" }
@@ -24,9 +25,12 @@ function json(body, status = 200) {
 }
 
 // ---------------------------------------------------------------------------
-// Codes 5000-5600 (Job Expenses) and 7500-7635 (Non-Job + Personnel Travel).
+// Codes 5000-5600 (Job Expenses), 6700 (Field Payroll), and 7500-7635
+// (Non-Job + Personnel Travel).
 // Verbatim from QuickBooks chart of accounts PDF (2026-10-21 extraction).
 // Ranges per Derek Franke directive 2026-10-21.
+// 6700 added 2026-12-03 (Brad: labor cost code for crew use; also drives timesheet).
+// 7511 restored 2026-12-03 (Brad: keep as "Equipment Repair - Labor (non job)").
 // hl = headingLevel: 1=major group, 2=section within group, 0=line item.
 // g  = display group label.
 // s  = section label within the group (null if none).
@@ -65,11 +69,15 @@ const CODES = [
   { code:'5430', name:'Equipment Fuel',                               type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:0, s:'Jobsite Equipment Expenses' },
   { code:'5600', name:'Small Tools & Equipment - Job Specific',       type:'Cost of Goods Sold', js:true,  g:'Job Expenses',                     hl:2, s:null },
 
+  // ---- Field Payroll: 6700 ----
+  { code:'6700', name:'Field Payroll (off site / non job)',           type:'Expense',            js:false, g:'Field Payroll',                    hl:0, s:null },
+
   // ---- Non-Job Materials & Equipment: 7500-7525 ----
   { code:'7500', name:'Non Job Mtls / Equipmt Repair',                type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:1, s:null },
   { code:'7501', name:'Safety Materials',                             type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7507', name:'Small Tools',                                  type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7509', name:'Consumables-Spent,Drained,Exhausted',          type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
+  { code:'7511', name:'Equipment Repair - Labor (non job)',           type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7513', name:'Shipping Goods/Parts',                         type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7515', name:'Equipment rent',                               type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },
   { code:'7516', name:'Excavator Parts / Service / Repair',           type:'Expense',            js:false, g:'Non-Job Materials & Equipment',    hl:0, s:null },

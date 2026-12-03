@@ -940,6 +940,39 @@ test('M4 C12 mutation: if page-load weather returns null tempF the fill would no
 });
 
 // ---------------------------------------------------------------------------
+// Job-coords audit: 26-028 (The Hangar, Columbus OH) — 2026-12-03 fix
+// ---------------------------------------------------------------------------
+console.log('\n--- 26-028 job-coords fix ---');
+
+import { JOB_COORDS } from '../functions/lib/job-coords.js';
+
+test('26-028 is present in JOB_COORDS', () => {
+  assert.ok('26-028' in JOB_COORDS, '26-028 must have an entry in JOB_COORDS');
+});
+
+test('26-028 coords are in Columbus OH range (not South Bend)', () => {
+  const c = JOB_COORDS['26-028'];
+  assert.ok(c, '26-028 entry must exist');
+  // Columbus, OH: ~39.9–40.1°N, ~82.7–83.1°W
+  assert.ok(c.lat >= 39.9 && c.lat <= 40.1, `lat ${c.lat} not in Columbus OH range [39.9,40.1]`);
+  assert.ok(c.lon >= -83.1 && c.lon <= -82.7, `lon ${c.lon} not in Columbus OH range [-83.1,-82.7]`);
+});
+
+test('26-028 coords are NOT in South Bend range', () => {
+  const c = JOB_COORDS['26-028'];
+  assert.ok(c, '26-028 entry must exist');
+  // South Bend, IN: ~41.6–41.8°N, ~86.1–86.4°W
+  const inSB = c.lat >= 41.6 && c.lat <= 41.8 && c.lon >= -86.4 && c.lon <= -86.1;
+  assert.ok(!inSB, `26-028 coords (${c.lat},${c.lon}) should not be in South Bend range`);
+});
+
+test('26-028 source is manual (not nominatim — added by hand from known address)', () => {
+  const c = JOB_COORDS['26-028'];
+  assert.ok(c, '26-028 entry must exist');
+  assert.equal(c.source, 'manual', `Expected source="manual", got "${c.source}"`);
+});
+
+// ---------------------------------------------------------------------------
 // Summary
 // ---------------------------------------------------------------------------
 const total = passed + failed;

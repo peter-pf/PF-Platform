@@ -9,6 +9,15 @@
 //
 // Used by /api/weather to skip geocoding at request time.
 // Last generated: 2026-10-22
+//
+// KNOWN COORD ISSUES (2026-12-03 audit):
+//   26-017: address is "Robinett Way, Indiana" (partial). Nominatim returned
+//           lat 39.843 / lon -82.806 (Licking County, OH — not Indiana).
+//           Weather will be incorrect until a full address is provided and the
+//           script is re-run, or a manual override is applied here.
+//   26-028: was absent from this file (bug: Brad saw wrong station in DR).
+//           Added below with Columbus, OH coordinates derived from the known
+//           address "2500 Airport Drive, Columbus, OH 43219".
 
 export const JOB_COORDS = {
   "25-026": { lat: 40.04609, lon: -86.01399, level: "city", source: "nominatim", date: "2026-10-22" },
@@ -26,6 +35,7 @@ export const JOB_COORDS = {
   "26-016": { lat: 39.09546, lon: -84.18706, level: "address", source: "nominatim", date: "2026-10-22" },
   "26-017": { lat: 39.84282, lon: -82.80565, level: "city", source: "nominatim", date: "2026-10-22" },
   "26-022": { lat: 41.27245, lon: -92.60555, level: "address", source: "nominatim", date: "2026-10-22" },
+  "26-028": { lat: 39.9980,  lon: -82.8918,  level: "address", source: "manual",    date: "2026-12-03" },
   "25-2001": { lat: 41.34366, lon: -86.30973, level: "city", source: "nominatim", date: "2026-10-22" },
   "25-2002": { lat: 42.73138, lon: -87.78348, level: "city", source: "nominatim", date: "2026-10-22" },
 };

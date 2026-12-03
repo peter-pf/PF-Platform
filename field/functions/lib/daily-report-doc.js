@@ -40,7 +40,7 @@ export function renderDailyReportPdf(rec) {
   doc.brandHeader('Daily Field Report', [
     { label: 'Project',    value: rec.projectName || '-' },
     { label: 'Date',       value: fmtDate(rec.date) || '-' },
-    { label: 'Foreman',    value: rec.foreman || '-' },
+    { label: 'Superintendent / Foreman', value: rec.foreman || '-' },
     { label: 'Weather',    value: weather || rec.weather || '-' },
     { label: 'Project No', value: rec.projectId || '-' },
   ]);
@@ -53,16 +53,17 @@ export function renderDailyReportPdf(rec) {
     { label: 'Linear feet installed', value: (rec.lfInstalled != null) ? String(rec.lfInstalled) : '-' },
   ], { valueW: 130 });
 
-  // ---- crew (name + cost code ONLY - hours/time-in/out removed from PDF per Derek 10/28;
-  //      perDiem (Beta) PD marker added 11/24) ----
+  // ---- crew (name + cost code + PD marker; hours/time-in/out removed from PDF per Derek 10/28)
+  //      perDiem (Beta) PD marker added 11/24; costCode added to PDF 2026-12-03 (Brad) ----
   doc.heading('Crew');
   const crew = Array.isArray(rec.crew) ? rec.crew.filter((c) => c && c.name) : [];
   if (crew.length) {
-    doc.table(crew.map((c) => ({
-      label: c.name,  // cost code kept in data/timesheet; not shown in PDF per Derek 10/29
-      // perDiem flag: show "PD" in value column when true (Beta, 11/24). No dollar amounts.
-      value: c.perDiem ? 'PD' : '',
-    })));
+    doc.table(crew.map((c) => {
+      const parts = [];
+      if (c.costCode) parts.push(c.costCode);
+      if (c.perDiem)  parts.push('PD');
+      return { label: c.name, value: parts.join(' · ') };
+    }));
   } else {
     doc.text('No crew recorded.', { size: 10 });
   }
@@ -346,7 +347,7 @@ export function buildEmailBody(rec) {
   const lines = [];
   lines.push(`Daily field report for ${rec.projectName || rec.projectId || 'project'} on ${fmtDate(rec.date) || rec.date || ''}.`);
   lines.push('');
-  lines.push(`Foreman: ${rec.foreman || '-'}`);
+  lines.push(`Superintendent / Foreman: ${rec.foreman || '-'}`);
   const weather = [rec.precipitation, rec.temp].filter(Boolean).join('  ') || rec.weather || '-';
   lines.push(`Weather: ${weather}`);
   const prod = [];
@@ -356,7 +357,9 @@ export function buildEmailBody(rec) {
   const crewAll = Array.isArray(rec.crew) ? rec.crew.filter((c) => c && c.name) : [];
   const crewN = crewAll.length;
   const pdCrew = crewAll.filter((c) => c.perDiem);
-  lines.push(`Crew on site: ${crewN}${pdCrew.length ? ` (${pdCrew.length} per diem: ${pdCrew.map((c) => c.name).join(', ')})` : ''}`);
+  // Build per-crew detail line with cost code when present
+  const crewDetail = crewAll.map((c) => c.costCode ? `${c.name} (${c.costCode})` : c.name).join(', ');
+  lines.push(`Crew on site: ${crewN}${pdCrew.length ? ` (${pdCrew.length} per diem: ${pdCrew.map((c) => c.name).join(', ')})` : ''}${crewN ? ` — ${crewDetail}` : ''}`);
   // R7: delayEntries replaces the plain delays string; fall back to legacy field.
   const emailDelays = Array.isArray(rec.delayEntries) && rec.delayEntries.length
     ? rec.delayEntries

@@ -345,7 +345,7 @@
               <input type="hidden" id="drProjectId">
               <button type="button" class="btn btn-sm" id="drCopyPrev">Copy previous report</button>
             </div>
-            <div><label for="drForeman">Foreman</label><select id="drForeman"><option value="">Select foreman</option></select></div>
+            <div><label for="drForeman">Superintendent / Foreman</label><select id="drForeman"><option value="">Select foreman</option></select></div>
             <div><label for="drPrecip">Weather</label>
               <select id="drPrecip">
                 <option value="">Select</option>
@@ -1113,7 +1113,12 @@ try {
         +'<span class="dr-regot" data-regot="'+i+'" title="Daily split: Regular = first 8h, Overtime = hours over 8.">'
         +'Reg <strong class="dr-reg">'+drNum(sp.reg)+'</strong> / OT <strong class="dr-ot">'+drNum(sp.ot)+'</strong>'
         +'</span>'
-        +'<input class="cc" data-i="'+i+'" data-f="costCode" placeholder="Cost Code" value="'+E(m.costCode)+'">'
+        +'<select class="cc dr-cc-sel" data-ci="'+i+'" aria-label="Cost code for crew member '+i+'">'
+        +'<option value="">Cost code…</option>'
+        +'<option value="5220"'+(m.costCode==='5220'?' selected':'')+'>5220 Employee Job Labor</option>'
+        +'<option value="7511"'+(m.costCode==='7511'?' selected':'')+'>7511 Equipment Repair – Labor (non job)</option>'
+        +'<option value="6700"'+(m.costCode==='6700'?' selected':'')+'>6700 Field Payroll (off site / non job)</option>'
+        +'</select>'
         +'<label class="dr-pd" title="Only check if this employee is staying overnight in a hotel for PF work more than 50 miles from home.">'
         +'<input type="checkbox" data-pd="'+i+'"'+(m.perDiem?' checked':'')+' aria-label="Per Diem for crew member '+i+'"> Per Diem <span class="dr-flag">(Beta)</span></label>';
       // Travel Yes/No — owner sessions only (admin/partner)
@@ -1154,6 +1159,15 @@ try {
         if(f==='name') state.crew[i].auto=false;
         if(f==='start'||f==='end') recalcCrewHours(i);
         if(f==='hours'||f==='start'||f==='end') updateRegOt(i);
+      });
+    });
+    // Wire cost code dropdown (change event; not wired by the generic [data-i] input loop)
+    host.querySelectorAll('.dr-cc-sel').forEach(function(sel){
+      sel.addEventListener('change',function(){
+        var ci=+this.getAttribute('data-ci');
+        if(!state.crew[ci])return;
+        state.crew[ci].costCode=this.value;
+        scheduleOfflineSave();
       });
     });
     host.querySelectorAll('input[data-pd]').forEach(function(cb){
@@ -1957,6 +1971,15 @@ try {
   function save(submit){
     var body=collectBody();
     if(!body.projectName||!body.projectName.trim()){msg('A project is required.',false);return;}
+    // Cost code required for every crew member who has hours (new reports only; old reports
+    // that pre-date the cost code dropdown may have blank codes — do not block their edits).
+    if(submit){
+      var missingCode=body.crew.filter(function(m){return (m.hours!=null&&String(m.hours).trim())&&!m.costCode;});
+      if(missingCode.length){
+        msg('Cost code required for: '+missingCode.map(function(m){return m.name||'unnamed';}).join(', ')+'. Select a code from the dropdown.',false);
+        return;
+      }
+    }
     var editing=!!state.editingId;
     var first=editing
       ?Object.assign({action:'update',id:state.editingId},body)
@@ -2049,7 +2072,7 @@ try {
       }).join(', ');
       return '<div class="dr-item">'
         +'<div><strong>'+E(window.pfFmtDate(r.date)||'')+' - '+E(r.projectName||r.projectId||'')+'</strong> '+statusChip(r.status)+'</div>'
-        +'<div class="dr-muted" style="font-size:12px">Foreman '+E(r.foreman||'-')+(crewH?' - crew '+crewH:'')+(prod.length?' - '+prod.join(', '):'')+(weatherH.length?' - '+weatherH.join(' '):'')+'</div>'
+        +'<div class="dr-muted" style="font-size:12px">Supt/Foreman '+E(r.foreman||'-')+(crewH?' - crew '+crewH:'')+(prod.length?' - '+prod.join(', '):'')+(weatherH.length?' - '+weatherH.join(' '):'')+'</div>'
         +(r.workCompleted?'<div style="font-size:13px">'+E(r.workCompleted)+'</div>':'')
         +(attachH?'<div class="dr-muted" style="font-size:12px">Files: '+attachH+'</div>':'')
         +'<div class="dr-muted" style="font-size:11px">'

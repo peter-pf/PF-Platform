@@ -308,13 +308,21 @@ console.log('\nP5: Weather fallback for new projects without coordinates');
 
 import { JOB_COORDS } from '../functions/lib/job-coords.js';
 
-test('P5a: new projects 26-019 through 26-028 are NOT in JOB_COORDS (no coords yet)', () => {
-  const newProjects = ['26-019', '26-020', '26-023', '26-024', '26-025', '26-026', '26-027', '26-028'];
+test('P5a: projects 26-019 through 26-027 are NOT in JOB_COORDS (no coords yet); 26-028 fixed', () => {
+  // 26-028 (The Hangar, Columbus OH) was added to JOB_COORDS 2026-12-03 — excluded from this check.
+  const newProjects = ['26-019', '26-020', '26-023', '26-024', '26-025', '26-026', '26-027'];
   for (const num of newProjects) {
     // null or undefined is fine — the weather API handles it gracefully
     assert.ok(JOB_COORDS[num] === undefined || JOB_COORDS[num] === null,
       `${num} unexpectedly has coords: ${JSON.stringify(JOB_COORDS[num])}`);
   }
+});
+
+test('P5a2: 26-028 (The Hangar) now HAS coords in JOB_COORDS (fix 2026-12-03)', () => {
+  assert.ok(JOB_COORDS['26-028'] && JOB_COORDS['26-028'].lat, '26-028 must have coords after the fix');
+  const c = JOB_COORDS['26-028'];
+  // Columbus, OH range: lat 39.9-40.1, lon -83.1 to -82.7
+  assert.ok(c.lat >= 39.9 && c.lat <= 40.1, `26-028 lat ${c.lat} should be in Columbus OH range`);
 });
 
 test('P5b: weather.js returns status:no_location when JOB_COORDS entry is missing', () => {
