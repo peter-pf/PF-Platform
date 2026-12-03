@@ -685,6 +685,10 @@ export function areaForPath(pathname) {
     // Without this line it falls to default-deny (admin-only) via the sensitive-
     // name heuristic matching "weather". The handler ALSO calls requireArea.
     if (pathname.startsWith('/api/weather'))        return 'field_ops';
+    // Job-to-date production totals across submitted daily reports for a given job.
+    // Readable by all field crew (field_ops area). ZERO financials — only qty/LF
+    // counts + design quantities. Without this line the path falls to default-deny.
+    if (pathname.startsWith('/api/production-totals')) return 'field_ops';
     // Past Reports combined listing (DFR + SR + TT). field_ops area = admin/partner/
     // business_dev/field_ops. Drafts are scoped to the requesting user in the
     // handler. ZERO financials. Without this line the path falls to default-deny

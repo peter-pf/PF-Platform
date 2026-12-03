@@ -157,11 +157,40 @@ function meterHours(v) {
   return Math.round(n * 10) / 10; // one decimal is plenty for a meter reading
 }
 
-// A whole-number production count (columns / LF), or null.
+// A whole-number production count (columns), or null.
 function count(v) {
   if (v == null || String(v).trim() === '') return null;
   const n = parseInt(String(v).replace(/[^0-9]/g, ''), 10);
   return isFinite(n) && n >= 0 ? n : null;
+}
+
+// Production LF — accepts decimals (1 d.p. precision), capped at 1,000,000.
+// Reject negatives before stripping non-numeric chars (otherwise "-5" → "5").
+function prodLF(v) {
+  if (v == null || String(v).trim() === '') return null;
+  const str = String(v).trim();
+  if (str.startsWith('-')) return null;
+  const n = parseFloat(str.replace(/[^0-9.]/g, ''));
+  if (!isFinite(n) || n < 0 || n > 1000000) return null;
+  return Math.round(n * 10) / 10;
+}
+
+const VALID_SCOPES = new Set(['ap', 'ri', 'hp']);
+
+// Clean a production array: [{scope, qty, lf}].
+// At most one entry per scope, max 3 entries total.
+function cleanProduction(input) {
+  if (!Array.isArray(input)) return [];
+  const seen = new Set();
+  const out = [];
+  for (const r of input.slice(0, 3)) {
+    if (!r || typeof r !== 'object') continue;
+    const scope = String(r.scope || '').toLowerCase().trim();
+    if (!VALID_SCOPES.has(scope) || seen.has(scope)) continue;
+    seen.add(scope);
+    out.push({ scope, qty: count(r.qty), lf: prodLF(r.lf) });
+  }
+  return out;
 }
 
 function isoDateOrToday(v) {
@@ -456,8 +485,44 @@ export async function onRequestPost(context) {
         temp: s(src.temp != null ? src.temp : base.temp, MAX_SHORT),
         weather: s(base.weather, MAX_SHORT),
         workCompleted: s(src.workCompleted != null ? src.workCompleted : base.workCompleted, MAX_STR),
-        columnsInstalled: (src.columnsInstalled != null) ? count(src.columnsInstalled) : (base.columnsInstalled != null ? base.columnsInstalled : null),
-        lfInstalled: (src.lfInstalled != null) ? count(src.lfInstalled) : (base.lfInstalled != null ? base.lfInstalled : null),
+        // ── Multi-scope production tracking (AP / RI / HP) ──────────────────
+        // production array is the source of truth from new clients. Legacy
+        // columnsInstalled/lfInstalled are still written so existing consumers
+        // (PDF, platform copy, rollups) continue to work without change.
+        //
+        // Backward compat (old records / old clients that don't send production):
+        //   if no production array, synthesize an AP row from legacy fields so
+        //   loadReportIntoForm() always finds a usable production value.
+        production: (() => {
+          if (src.production != null) return cleanProduction(src.production);
+          if (base.production != null) return base.production;
+          // Migrate legacy fields → AP row (read path only; write path sends production[])
+          const legCols = base.columnsInstalled != null ? base.columnsInstalled
+            : (src.columnsInstalled != null ? count(src.columnsInstalled) : null);
+          const legLf = base.lfInstalled != null ? base.lfInstalled
+            : (src.lfInstalled != null ? count(src.lfInstalled) : null);
+          if (legCols != null || legLf != null) return [{ scope: 'ap', qty: legCols, lf: legLf }];
+          return [];
+        })(),
+        // Legacy backward-compat fields: always written as the AP line.
+        // New clients send production[]; server derives these from it.
+        // Old code that reads columnsInstalled/lfInstalled continues to work.
+        columnsInstalled: (() => {
+          const prod = src.production != null ? cleanProduction(src.production)
+            : (base.production || []);
+          const ap = prod.find((r) => r.scope === 'ap');
+          if (ap) return ap.qty;
+          if (src.columnsInstalled != null) return count(src.columnsInstalled);
+          return base.columnsInstalled != null ? base.columnsInstalled : null;
+        })(),
+        lfInstalled: (() => {
+          const prod = src.production != null ? cleanProduction(src.production)
+            : (base.production || []);
+          const ap = prod.find((r) => r.scope === 'ap');
+          if (ap) return ap.lf;
+          if (src.lfInstalled != null) return count(src.lfInstalled);
+          return base.lfInstalled != null ? base.lfInstalled : null;
+        })(),
         equipment: s(src.equipment != null ? src.equipment : base.equipment, MAX_STR),
         // R7: new per-entry delays. If the client sends delayEntries, clean it.
         // If the client sends the old `delays` string (or we're reading a base

@@ -46,12 +46,28 @@ export function renderDailyReportPdf(rec) {
   ]);
   doc.spacer(2);
 
-  // ---- production (table: centered value column + zebra rows) ----
+  // ---- production (per-scope table; backward compat: legacy reports render as AP) ----
   doc.heading('Production');
-  doc.table([
-    { label: 'Columns installed',    value: (rec.columnsInstalled != null) ? String(rec.columnsInstalled) : '-' },
-    { label: 'Linear feet installed', value: (rec.lfInstalled != null) ? String(rec.lfInstalled) : '-' },
-  ], { valueW: 130 });
+  {
+    const SCOPE_LABELS = { ap: 'Aggregate Piers', ri: 'Rigid Inclusions', hp: 'Helical Piles' };
+    // Build rows from production array, or fall back to legacy fields as AP
+    const prod = Array.isArray(rec.production) && rec.production.length > 0
+      ? rec.production
+      : (rec.columnsInstalled != null || rec.lfInstalled != null)
+        ? [{ scope: 'ap', qty: rec.columnsInstalled, lf: rec.lfInstalled }]
+        : [];
+    if (prod.length > 0) {
+      doc.table(prod.map((p) => ({
+        label: SCOPE_LABELS[p.scope] || p.scope,
+        value: [
+          p.qty != null ? `${p.qty} qty` : null,
+          p.lf  != null ? `${p.lf} LF`   : null,
+        ].filter(Boolean).join('  |  ') || '-',
+      })), { valueW: 180 });
+    } else {
+      doc.table([{ label: 'Production', value: '-' }], { valueW: 130 });
+    }
+  }
 
   // ---- crew (name + cost code + PD marker; hours/time-in/out removed from PDF per Derek 10/28)
   //      perDiem (Beta) PD marker added 11/24; costCode added to PDF 2026-12-03 (Brad) ----
@@ -350,10 +366,22 @@ export function buildEmailBody(rec) {
   lines.push(`Superintendent / Foreman: ${rec.foreman || '-'}`);
   const weather = [rec.precipitation, rec.temp].filter(Boolean).join('  ') || rec.weather || '-';
   lines.push(`Weather: ${weather}`);
-  const prod = [];
-  if (rec.columnsInstalled != null) prod.push(`${rec.columnsInstalled} columns`);
-  if (rec.lfInstalled != null) prod.push(`${rec.lfInstalled} LF`);
-  lines.push(`Production: ${prod.length ? prod.join(', ') : '-'}`);
+  // Production — per-scope; backward compat: legacy reports read as AP
+  {
+    const SCOPE_SHORT = { ap: 'AP', ri: 'RI', hp: 'HP' };
+    const pArr = Array.isArray(rec.production) && rec.production.length > 0
+      ? rec.production
+      : (rec.columnsInstalled != null || rec.lfInstalled != null)
+        ? [{ scope: 'ap', qty: rec.columnsInstalled, lf: rec.lfInstalled }]
+        : [];
+    const pStr = pArr.map((p) => {
+      const parts = [];
+      if (p.qty != null) parts.push(`${p.qty} qty`);
+      if (p.lf  != null) parts.push(`${p.lf} LF`);
+      return `${SCOPE_SHORT[p.scope] || p.scope}: ${parts.join(', ') || '-'}`;
+    }).join('; ');
+    lines.push(`Production: ${pStr || '-'}`);
+  }
   const crewAll = Array.isArray(rec.crew) ? rec.crew.filter((c) => c && c.name) : [];
   const crewN = crewAll.length;
   const pdCrew = crewAll.filter((c) => c.perDiem);

@@ -50,6 +50,15 @@
   #mod-daily-reports .dr-row .dr-regot strong{color:var(--text-2);font-weight:600;}
   #mod-daily-reports .dr-row .dr-regot .dr-ot{color:var(--amber);}
   #mod-daily-reports .dr-row input.cc{flex:1 1 120px;min-width:110px;}
+  /* Production scope checkboxes */
+  #mod-daily-reports .dr-scope-row{display:flex;flex-wrap:wrap;align-items:center;gap:6px 14px;margin-bottom:10px;}
+  #mod-daily-reports .dr-scope-chk{display:flex;align-items:center;gap:5px;font-size:14px;cursor:pointer;font-weight:500;}
+  #mod-daily-reports .dr-scope-chk input[type=checkbox]{width:auto;margin:0;cursor:pointer;}
+  /* Per-scope production input rows */
+  #mod-daily-reports .dr-prod-line{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-bottom:8px;}
+  #mod-daily-reports .dr-prod-label{font-weight:600;font-size:13px;min-width:88px;color:var(--text-2);}
+  #mod-daily-reports .dr-prod-qty,#mod-daily-reports .dr-prod-lf{flex:0 0 110px;width:auto;}
+  #mod-daily-reports .dr-prod-tot{font-size:12px;color:var(--text-3);flex:1 1 auto;}
   /* Cost-code SELECT must sit inline like the old free-text input.
      width:auto overrides the global select{width:100%} that would force it onto its own line. */
   #mod-daily-reports .dr-row select.cc{flex:1 1 120px;min-width:110px;width:auto;max-width:160px;}
@@ -373,11 +382,16 @@
           </button>
         </div>
         <div class="section-body" id="sb-production">
-          <div class="dr-grid">
-            <div><label for="drCols">Columns installed today</label><input type="text" id="drCols" placeholder="0" inputmode="numeric"></div>
-            <div><label for="drLf">LF installed today</label><input type="text" id="drLf" placeholder="0" inputmode="numeric"></div>
+          <!-- Scope checkboxes (all roles; pre-checked from project scope) -->
+          <div class="dr-scope-row" id="drScopeRow">
+            <span class="form-sublabel" style="margin:0;font-size:11px;">Work scope today</span>
+            <label class="dr-scope-chk"><input type="checkbox" data-scope="ap"> Aggregate Piers</label>
+            <label class="dr-scope-chk"><input type="checkbox" data-scope="ri"> Rigid Inclusions</label>
+            <label class="dr-scope-chk"><input type="checkbox" data-scope="hp"> Helical Piles</label>
           </div>
-          <label for="drWork" style="margin-top:14px">Work completed</label>
+          <!-- Per-scope qty/LF rows rendered by renderProductionLines() -->
+          <div id="drProdLines"></div>
+          <label for="drWork" style="margin-top:10px">Work completed</label>
           <textarea id="drWork" placeholder="Narrative of the day's work — what was installed, where, any significant observations"></textarea>
         </div>
       </div>
@@ -704,6 +718,13 @@ try {
     // BETA: drive-time travel entries — now embedded in crew members (travelEnabled/travel).
     // Legacy array kept for backward-compat load paths; not used for rendering.
     travel: [],
+    // Production tracking: [{scope:'ap'|'ri'|'hp', qty:null|number, lf:null|number}]
+    // Legacy reports (columnsInstalled/lfInstalled only) are migrated to [{scope:'ap',...}]
+    // when loaded (see loadReportIntoForm). The production array is authoritative;
+    // legacy fields are still sent in collectBody() for backward compat.
+    production: [],
+    // Job-to-date totals fetched from /api/production-totals (null until loaded)
+    productionTotals: null,
   };
 
   var UP_BUCKETS = {
@@ -840,7 +861,15 @@ try {
       var hid2=document.getElementById('drProjectId');if(hid2)hid2.value=b.projectId;
     }
     sv('drForeman',b.foreman);sv('drPrecip',b.precipitation);sv('drTemp',b.temp);
-    sv('drCols',b.columnsInstalled);sv('drLf',b.lfInstalled);
+    // Restore production from draft (new format; fall back to legacy AP row)
+    if(Array.isArray(b.production)&&b.production.length){
+      state.production=b.production.map(function(p){return{scope:p.scope,qty:p.qty!=null?p.qty:null,lf:p.lf!=null?p.lf:null};});
+    } else if(b.columnsInstalled!=null||b.lfInstalled!=null){
+      state.production=[{scope:'ap',qty:b.columnsInstalled!=null?b.columnsInstalled:null,lf:b.lfInstalled!=null?b.lfInstalled:null}];
+    } else {
+      state.production=[];
+    }
+    setScopeChecks(state.production.map(function(p){return p.scope;}));
     sv('drWork',b.workCompleted);sv('drObservations',b.siteObservations);sv('drSafety',b.safety);
     // R7: restore delayEntries; fall back to old delays string for old offline drafts
     if(Array.isArray(b.delayEntries)&&b.delayEntries.length){
@@ -867,7 +896,8 @@ try {
     }
     if(b.foreman)applyForemanToCrew(b.foreman);
     // Travel is applied to crew members; applyTravelToCrewFromArray called after crew is built above.
-    renderCrew();renderOwned();renderRental();
+    renderCrew();renderOwned();renderRental();renderProductionLines();
+    if(b.projectId)fetchProductionTotals(b.projectId);
     updateUploadEnabled();updateDraftBanner(null);updateCopyPrevBtn();
     msg('Draft restored from device.',true);
   }
@@ -913,7 +943,16 @@ try {
       try{if(id)localStorage.setItem('pf-last-job',id);}catch(e){}
       var hid2=document.getElementById('drProjectId');if(hid2)hid2.value=id||'';
       updateUploadEnabled();updateDraftBanner(state.draftSavedAt);updateCopyPrevBtn();scheduleOfflineSave();
-      if(id)autoFillWeather(id);
+      if(id){
+        autoFillWeather(id);
+        // Pre-check production scope from project data (only when starting fresh,
+        // not while loading a saved report — loadReportIntoForm does its own setScopeChecks)
+        if(!state.editingId&&!state.loadingReport){
+          var proj=state.projects.find(function(p){return p.id===id;});
+          setScopeChecks(proj&&proj.scope?proj.scope:[]);
+        }
+        fetchProductionTotals(id);
+      }
     }
     search.addEventListener('focus',openList);
     search.addEventListener('input',function(){buildList(this.value);list.style.display='block';search.setAttribute('aria-expanded','true');});
@@ -958,7 +997,8 @@ try {
     var rental=(Array.isArray(prev.equipmentRental)?prev.equipmentRental:[]).map(function(e){return{category:e.category||'',hours:''};});
     if(!rental.length)rental=[{category:'',hours:''}];
     state.rental=rental;
-    ['drCols','drLf','drWork','drSafety'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+    ['drWork','drSafety'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+    state.production=[];state.productionTotals=null;setScopeChecks([]);renderProductionLines();
     state.delayEntries=[{description:'',downtimeHours:''}];renderDelays();
     renderCrew();renderOwned();renderRental();
     updateDraftBanner(state.draftSavedAt);
@@ -1003,7 +1043,8 @@ try {
           var number=p.number!=null?String(p.number):'';
           var name=p.name!=null?String(p.name):'';
           if(!number&&!name) return;
-          out.push({id:number||name,name:name,label:(number?number+' - ':'')+name});
+          out.push({id:number||name,name:name,label:(number?number+' - ':'')+name,
+            scope:Array.isArray(p.scope)?p.scope:[]});
         });
       }
       out.sort(function(a,b){return a.label.localeCompare(b.label);});
@@ -1041,7 +1082,7 @@ try {
       }
       buildMaintenanceRows();
       state.reports=(dr.ok&&dr.body&&Array.isArray(dr.body.reports))?dr.body.reports:[];
-      wireForm();renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();renderList();
+      wireForm();renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();renderProductionLines();renderList();
       updateDraftBanner(null);
       // Auto-fill today's date (if no editing state)
       if(!state.editingId){var dd=document.getElementById('drDate');if(dd&&!dd.value)dd.value=todayIso();}
@@ -1065,7 +1106,7 @@ try {
     }).catch(function(){
       if(wrap)wrap.style.display='block';
       state.reports=[];buildMaintenanceRows();
-      wireForm();renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();renderList();
+      wireForm();renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();renderProductionLines();renderList();
       updateDraftBanner(null);
       if(!state.editingId){var dd2=document.getElementById('drDate');if(dd2&&!dd2.value)dd2.value=todayIso();}
       checkOfflineDraft();
@@ -1402,12 +1443,100 @@ try {
     if(hid&&hid.value)drPickerSetValue(hid.value);
   }
 
+  /* ---- production scope + per-scope qty/LF rows ---- */
+  var PROD_SCOPES=[{key:'ap',label:'Piers'},{key:'ri',label:'Inclusions'},{key:'hp',label:'Piles'}];
+
+  function renderProductionLines(){
+    var host=document.getElementById('drProdLines');
+    if(!host)return;
+    var active=PROD_SCOPES.filter(function(s){
+      return state.production.some(function(p){return p.scope===s.key;});
+    });
+    if(!active.length){host.innerHTML='';return;}
+    host.innerHTML=active.map(function(s){
+      var p=state.production.find(function(p){return p.scope===s.key;})||{qty:null,lf:null};
+      var totStr='';
+      var tot=state.productionTotals&&state.productionTotals.totals&&state.productionTotals.totals[s.key];
+      var des=state.productionTotals&&state.productionTotals.design&&state.productionTotals.design[s.key];
+      if(tot){
+        var qTot=tot.qty, lTot=tot.lf;
+        if(des&&des.qty&&des.lf){
+          totStr=(qTot)+' of '+(des.qty)+' '+s.label.toLowerCase()+' ('+Math.round(qTot/des.qty*100)+'%), '
+            +(lTot)+' of '+(des.lf)+' LF ('+Math.round(lTot/des.lf*100)+'%) to date';
+        } else {
+          totStr=qTot+' '+s.label.toLowerCase()+' / '+lTot+' LF to date';
+        }
+      }
+      return '<div class="dr-prod-line">'
+        +'<span class="dr-prod-label">'+E(s.label)+'</span>'
+        +'<input class="dr-prod-qty" data-scope="'+s.key+'" data-pf="qty" type="text" placeholder="Qty today" inputmode="numeric" aria-label="'+E(s.label)+' qty today" value="'+E(p.qty!=null?String(p.qty):'')+'">'
+        +'<input class="dr-prod-lf" data-scope="'+s.key+'" data-pf="lf" type="text" placeholder="LF today" inputmode="decimal" aria-label="'+E(s.label)+' LF today" value="'+E(p.lf!=null?String(p.lf):'')+'">'
+        +(totStr?'<span class="dr-prod-tot">'+E(totStr)+'</span>':'')
+        +'</div>';
+    }).join('');
+    // Wire qty/LF inputs
+    host.querySelectorAll('input[data-scope]').forEach(function(el){
+      el.addEventListener('input',function(){
+        var sc=this.getAttribute('data-scope'),f=this.getAttribute('data-pf');
+        var p=state.production.find(function(p){return p.scope===sc;});
+        if(p)p[f]=this.value.trim()||null;
+        scheduleOfflineSave();
+        updateProgress();
+      });
+    });
+  }
+
+  function fetchProductionTotals(jobId){
+    if(!jobId){state.productionTotals=null;renderProductionLines();return;}
+    api('/api/production-totals?job='+encodeURIComponent(jobId)).then(function(res){
+      if(res.ok&&res.body&&res.body.ok){state.productionTotals=res.body;}
+      else{state.productionTotals=null;}
+      renderProductionLines();
+    }).catch(function(){state.productionTotals=null;});
+  }
+
+  function setScopeChecks(scopes){
+    // Update the scope checkboxes and state.production to match a scope list
+    var row=document.getElementById('drScopeRow');
+    if(!row)return;
+    row.querySelectorAll('input[data-scope]').forEach(function(cb){
+      cb.checked=Array.isArray(scopes)&&scopes.indexOf(cb.getAttribute('data-scope'))>=0;
+    });
+    // Rebuild production array: keep existing entries for checked scopes, add new ones
+    var existing=state.production.slice();
+    state.production=[];
+    (Array.isArray(scopes)?scopes:[]).forEach(function(sc){
+      var ex=existing.find(function(p){return p.scope===sc;});
+      state.production.push(ex||{scope:sc,qty:null,lf:null});
+    });
+    renderProductionLines();
+  }
+
+  function wireScopeChecks(){
+    var row=document.getElementById('drScopeRow');
+    if(!row)return;
+    row.querySelectorAll('input[data-scope]').forEach(function(cb){
+      cb.addEventListener('change',function(){
+        var sc=this.getAttribute('data-scope');
+        if(this.checked){
+          if(!state.production.some(function(p){return p.scope===sc;})){
+            state.production.push({scope:sc,qty:null,lf:null});
+          }
+        } else {
+          state.production=state.production.filter(function(p){return p.scope!==sc;});
+        }
+        renderProductionLines();
+        scheduleOfflineSave();
+        updateProgress();
+      });
+    });
+  }
+
   /* ---- progress + section toggles (Round 4) ---- */
   function updateProgress(){
     var pid=(document.getElementById('drProject')||{}).value||'';
     var date=(document.getElementById('drDate')||{}).value||'';
-    var cols=(document.getElementById('drCols')||{}).value||'';
-    var lf=(document.getElementById('drLf')||{}).value||'';
+    var hasProd=state.production.some(function(p){return p.qty!=null||p.lf!=null;});
     var work=(document.getElementById('drWork')||{}).value||'';
     var delays=state.delayEntries.some(function(d){return(d.description||'').trim();});
     var safety=(document.getElementById('drSafety')||{}).value||'';
@@ -1415,7 +1544,7 @@ try {
     var hasEquip=state.owned.some(function(r){return (r.machine||'').trim();})
       ||state.rental.some(function(r){return (r.category||'').trim();});
     var hasFiles=state.attachments.photos.length||state.attachments.handlogs.length||state.attachments.guhma.length||state.attachments.predrill.length;
-    var s1=!!(pid&&date);var s2=!!(cols||lf||work);var s3=hasCrew;var s4=hasEquip;
+    var s1=!!(pid&&date);var s2=!!(hasProd||work);var s3=hasCrew;var s4=hasEquip;
     var s5=!!delays;var s6=!!safety;var s7=!!hasFiles;
     var score=+s1+ +s2+ +s3+ +s4+ +s5+ +s6+ +s7;
     var pct=Math.round((score/7)*100);
@@ -1431,6 +1560,8 @@ try {
   function wireForm(){
     // Project picker (the hidden #drProject does not fire change; picker handles updates)
     initDrProjectPicker();
+    // Scope checkboxes (AP/RI/HP) in Production & Work section
+    wireScopeChecks();
     // Wire date field for banner updates
     var dd=document.getElementById('drDate');
     if(dd&&!dd.dataset.wired){
@@ -1867,8 +1998,12 @@ try {
       foreman:document.getElementById('drForeman').value,
       precipitation:document.getElementById('drPrecip').value,
       temp:document.getElementById('drTemp').value,
-      columnsInstalled:document.getElementById('drCols').value,
-      lfInstalled:document.getElementById('drLf').value,
+      // Multi-scope production array (new format)
+      production:state.production.filter(function(p){return p.scope;}).map(function(p){return{scope:p.scope,qty:p.qty,lf:p.lf};}),
+      // Legacy backward-compat: server always derives these from AP line; kept so old
+      // readers (platform copy, PDF) continue to work without server-side changes.
+      columnsInstalled:(function(){var ap=state.production.find(function(p){return p.scope==='ap';});return ap?ap.qty:'';}()),
+      lfInstalled:(function(){var ap=state.production.find(function(p){return p.scope==='ap';});return ap?ap.lf:'';}()),
       crew:state.crew.filter(function(m){return(m.name||'').trim();}).map(function(m){return{name:m.name,start:m.start,end:m.end,hours:m.hours,costCode:m.costCode,perDiem:!!m.perDiem};}),
       workCompleted:document.getElementById('drWork').value,
       equipmentOwned:state.owned.filter(function(r){return(r.machine||'').trim()||(r.hours||'').toString().trim();}),
@@ -1938,7 +2073,15 @@ try {
     function setVal(elId,v){var el=document.getElementById(elId);if(el)el.value=(v==null?'':String(v));}
     setVal('drDate',r.date);setVal('drForeman',r.foreman);
     setVal('drPrecip',r.precipitation);setVal('drTemp',r.temp||(r.precipitation?'':r.weather));
-    setVal('drCols',r.columnsInstalled);setVal('drLf',r.lfInstalled);
+    // Load production: use production array if present; fall back to legacy AP row
+    if(Array.isArray(r.production)&&r.production.length){
+      state.production=r.production.map(function(p){return{scope:p.scope,qty:p.qty!=null?p.qty:null,lf:p.lf!=null?p.lf:null};});
+    } else if(r.columnsInstalled!=null||r.lfInstalled!=null){
+      state.production=[{scope:'ap',qty:r.columnsInstalled!=null?r.columnsInstalled:null,lf:r.lfInstalled!=null?r.lfInstalled:null}];
+    } else {
+      state.production=[];
+    }
+    setScopeChecks(state.production.map(function(p){return p.scope;}));
     setVal('drWork',r.workCompleted);setVal('drObservations',r.siteObservations);setVal('drSafety',r.safety);
     // R7: delayEntries replaces the old drDelays textarea. Load delayEntries if
     // present; fall back to the old `delays` string as a single entry.
@@ -1976,10 +2119,14 @@ try {
     state.attachments=att;
     // Travel applied to crew members via applyTravelToCrewFromArray (called above after state.crew is set).
     renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();
+    renderProductionLines();
     renderUpList('photos',[]);renderUpList('handlogs',[]);renderUpList('guhma',[]);renderUpList('predrill',[]);renderUpList('obs_photos',[]);
     upMsg('photos','',null);upMsg('handlogs','',null);upMsg('guhma','',null);upMsg('predrill','',null);upMsg('obs_photos','',null);
     updateUploadEnabled();updateEditBanner();updateCopyPrevBtn();
     updateDraftBanner(r.updatedAt||r.createdAt||null);
+    // Fetch job-to-date totals for this job after loading the report
+    var pidForTotals=(r.projectId!=null&&String(r.projectId).trim())?String(r.projectId):null;
+    if(pidForTotals)fetchProductionTotals(pidForTotals);
     msg('Editing report '+(window.pfFmtDate(r.date)||'')+' - '+(r.projectName||r.projectId||'')+'. Update the fields and re-send, or start a new report to cancel.',true);
     var wrap=document.getElementById('drWrap')||document.getElementById('mod-daily-reports');
     if(wrap&&wrap.scrollIntoView)wrap.scrollIntoView({behavior:'smooth',block:'start'});
@@ -2046,7 +2193,8 @@ try {
     state.editingId=null;state.draftId=null;state.draftSavedAt=null;
     clearWeatherNote();
     updateEditBanner();
-    ['drProject','drProjectId','drForeman','drPrecip','drTemp','drCols','drLf','drWork','drSafety'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+    ['drProject','drProjectId','drForeman','drPrecip','drTemp','drWork','drSafety'].forEach(function(id){var el=document.getElementById(id);if(el)el.value='';});
+    state.production=[];state.productionTotals=null;setScopeChecks([]);renderProductionLines();
     // Clear picker display
     var srch=document.getElementById('drProjectSearch');if(srch)srch.value='';
     // Auto-fill today's date
@@ -2059,7 +2207,7 @@ try {
     state.attachments={handlogs:[],guhma:[],photos:[],predrill:[]};
     state.travel=[];
     buildMaintenanceRows();
-    renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();
+    renderProject();renderForeman();renderCrew();renderOwned();renderRental();renderMaint();renderDelays();renderFuture();renderProductionLines();
     renderUpList('photos',[]);renderUpList('handlogs',[]);renderUpList('guhma',[]);renderUpList('predrill',[]);
     upMsg('photos','',null);upMsg('handlogs','',null);upMsg('guhma','',null);upMsg('predrill','',null);
     updateUploadEnabled();
@@ -2080,8 +2228,14 @@ try {
     host.innerHTML=rs.map(function(r){
       var crewH=(r.crew||[]).map(function(c){return E(c.name)+(c.hours!=null?' ('+E(c.hours)+'h)':'')+(c.perDiem?' PD':'');}).join(', ');
       var prod=[];
-      if(r.columnsInstalled!=null)prod.push(E(r.columnsInstalled)+' cols');
-      if(r.lfInstalled!=null)prod.push(E(r.lfInstalled)+' LF');
+      (Array.isArray(r.production)&&r.production.length?r.production
+        :(r.columnsInstalled!=null||r.lfInstalled!=null?[{scope:'ap',qty:r.columnsInstalled,lf:r.lfInstalled}]:[])
+      ).forEach(function(p){
+        var parts=[];
+        if(p.qty!=null)parts.push(p.qty+' qty');
+        if(p.lf!=null)parts.push(p.lf+' LF');
+        if(parts.length)prod.push(E(p.scope.toUpperCase())+': '+E(parts.join('/')));
+      });
       var actions='';
       actions+='<button type="button" class="btn btn-sm" data-edit="'+E(r.id)+'">Edit</button> ';
       if(r.status==='sent'&&r.pdfWebUrl){actions+=safeFileLink(r.pdfWebUrl,'View PDF')+' ';}

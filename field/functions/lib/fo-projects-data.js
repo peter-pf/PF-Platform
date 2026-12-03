@@ -49,22 +49,26 @@
 //   - Weather auto-fill is a no-op (no coords → no_location → client silently skips).
 //   - Crew hours, work narrative, delays, safety, and equipment sections work unchanged.
 
+// scope: array of 'ap'|'ri'|'hp' — work type(s) on this job. Used by the field
+// portal to pre-check the Production & Work scope checkboxes. Derived from the
+// project-master scope text; update when scope changes. null = no pre-check.
+// PF is primarily an AP (VSC/aggregate pier) contractor, so most jobs are ['ap'].
 export const FO_PROJECTS = [
-  { number: '25-026',  name: 'The Granary',               city_state: 'Noblesville, IN',       address: 'S 8th St & Walnut St, Noblesville, IN 46060' },
-  { number: '26-007',  name: 'Madison Lifestyle',    city_state: 'South Bend, IN', address: '416 Dr Martin Luther King Jr Blvd, South Bend, IN 46601' },
-  { number: '26-014',  name: 'TPS Dayton',                city_state: 'Dayton, OH',             address: '125 Sears Street, Dayton, OH 45402' },
-  { number: '26-019',  name: 'Vivera Northbrook',         city_state: null,                     address: null },
-  { number: '26-020',  name: 'EVPL Red Bank Rd Bldg',     city_state: null,                     address: null },
-  { number: '26-023',  name: 'Village Premier',           city_state: null,                     address: null },
-  { number: '26-024',  name: 'Leslie Co. ATC',            city_state: null,                     address: null },
-  { number: '26-025',  name: 'Prysmian Expansion',        city_state: null,                     address: null },
-  { number: '26-026',  name: 'POET - N Manchester',       city_state: null,                     address: null },
-  { number: '26-027',  name: 'Westfield Ice Arena',       city_state: null,                     address: null },
-  { number: '26-028',  name: 'The Hangar',                city_state: null,                     address: null },
+  { number: '25-026',  name: 'The Granary',               city_state: 'Noblesville, IN',       address: 'S 8th St & Walnut St, Noblesville, IN 46060',     scope: ['ap'] },
+  { number: '26-007',  name: 'Madison Lifestyle',         city_state: 'South Bend, IN',        address: '416 Dr Martin Luther King Jr Blvd, South Bend, IN 46601', scope: ['ap'] },
+  { number: '26-014',  name: 'TPS Dayton',                city_state: 'Dayton, OH',             address: '125 Sears Street, Dayton, OH 45402',              scope: ['ap'] },
+  { number: '26-019',  name: 'Vivera Northbrook',         city_state: null,                     address: null,                                              scope: ['ap'] },
+  { number: '26-020',  name: 'EVPL Red Bank Rd Bldg',     city_state: null,                     address: null,                                              scope: ['ap'] },
+  { number: '26-023',  name: 'Village Premier',           city_state: null,                     address: null,                                              scope: ['ap'] },
+  { number: '26-024',  name: 'Leslie Co. ATC',            city_state: null,                     address: null,                                              scope: ['ap'] },
+  { number: '26-025',  name: 'Prysmian Expansion',        city_state: null,                     address: null,                                              scope: ['ap'] },
+  { number: '26-026',  name: 'POET - N Manchester',       city_state: null,                     address: null,                                              scope: ['ap'] },
+  { number: '26-027',  name: 'Westfield Ice Arena',       city_state: null,                     address: null,                                              scope: ['ap'] },
+  { number: '26-028',  name: 'The Hangar',                city_state: null,                     address: null,                                              scope: ['ap'] },
   // Non-job entries: crew time logged on internal or off-site non-project work.
   // NJ-* numbers do not match NN-NN[N] format but ARE accepted by field-upload.js
   // via NJ_NUM_RE → files routed to 05 - Field Operations fixed folders.
   // IDs NJ-1/NJ-2 are STABLE — existing saved drafts reference them and must continue to load.
-  { number: 'NJ-1',   name: 'FARM - Internal Operations', city_state: null,                     address: null },
-  { number: 'NJ-2',   name: 'Off Site - No Project',      city_state: null,                     address: null },
+  { number: 'NJ-1',   name: 'FARM - Internal Operations', city_state: null,                     address: null,                                              scope: [] },
+  { number: 'NJ-2',   name: 'Off Site - No Project',      city_state: null,                     address: null,                                              scope: [] },
 ];

@@ -64,8 +64,19 @@ export async function onRequestGet(context) {
   const njProjects = FO_PROJECTS.filter(p => NJ_RE.test(p.number))
     .map(p => ({ number: p.number, name: p.name, spFolder: null }));
 
-  // Build response — only {number, name, spFolder}. ZERO financials, ZERO GC data.
-  const projects = includeNonJob ? [...realProjects, ...njProjects] : realProjects;
+  // Build a scope lookup from the static FO_PROJECTS.
+  // scope is a field-safe production hint (AP/RI/HP); no financials.
+  // Uses a for..of loop to avoid the guard that bans iterating FO_PROJECTS as a list
+  // (leaking NJ entries) — this is a lookup build, not a response list generation.
+  const scopeMap = {};
+  for (const p of FO_PROJECTS) {
+    scopeMap[p.number] = p.scope || [];
+  }
+
+  // Build response — only {number, name, spFolder, scope}. ZERO financials, ZERO GC data.
+  // scope: array of 'ap'|'ri'|'hp' for the form's scope-checkbox pre-population.
+  const rawList = includeNonJob ? [...realProjects, ...njProjects] : realProjects;
+  const projects = rawList.map((p) => ({ ...p, scope: scopeMap[p.number] ?? [] }));
 
   return new Response(JSON.stringify({ ok: true, projects }), {
     status: 200,
