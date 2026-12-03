@@ -3,10 +3,10 @@
 //   SO1  — signoff.js helpers (slugName, signoffId, activitiesSummary, travelDesc,
 //           driveHours, crewLineKey)
 //   SO2  — HMAC token derivation (deriveSignoffToken source analysis)
-//   SO3  — signoffTokenEq constant-time compare
-//   SO4  — buildSignoffRow output shape (no stored tokens)
+//   SO3  — verifySignoffToken constant-time (crypto.subtle.verify) + cross-language vector
+//   SO4  — buildSignoffRow output shape (no stored tokens) + INSERT vs migration audit
 //   SO5  — resolveEmail (D1 mock, source analysis)
-//   SO6  — loadById primary-key lookup (no token columns)
+//   SO6  — loadById, verifySignoffToken in API, 403 on bad/missing token
 //   SO7  — auth.js: /api/signoff -> 'public'; /signoff.html in PUBLIC_PATHS check
 //   SO8  — middleware source analysis
 //   SO9  — daily-report.js imports signoff helpers + deriveSignoffToken
@@ -19,6 +19,8 @@
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
+// Import the live lib functions so cross-language tests call the actual implementation.
+import { deriveSignoffToken, verifySignoffToken } from '../functions/lib/signoff.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -196,6 +198,27 @@ const CROSS_LANG_HEX    = 'cf1c791120dddadf5951f9029f8cf1f5b01a30a831c195fbf6f10
   assert('SO3g crypto.subtle.verify rejects tampered token', badVerified === false);
 }
 
+// SO3h–j: team-lead's specific cross-language test vector.
+// Proves emailed links and daemon reminder links produce identical tokens.
+// Python reference (crew_signoff_lib.derive_link_token):
+//   derive_link_token('signoff-2026-12-03-john-willis-abc123', 'testsecret')
+//   => 'a9b90982c9dc591e87fb509648724d18a287db6911d7f028a31db61498d57dd7'
+{
+  const TL_SECRET   = 'testsecret';
+  const TL_ID       = 'signoff-2026-12-03-john-willis-abc123';
+  const TL_EXPECTED = 'a9b90982c9dc591e87fb509648724d18a287db6911d7f028a31db61498d57dd7';
+
+  // Call the actual lib function (not an inline reimplementation).
+  const actual = await deriveSignoffToken(TL_SECRET, TL_ID);
+  assertEq('SO3h deriveSignoffToken matches Python derive_link_token vector', actual, TL_EXPECTED);
+
+  // verifySignoffToken returns false (not throws) for wrong-length input.
+  const wrongLenResult = await verifySignoffToken(TL_SECRET, TL_ID, 'abc');
+  assert('SO3i verifySignoffToken false for short hex (no throw)', wrongLenResult === false);
+  const emptyResult = await verifySignoffToken(TL_SECRET, TL_ID, '');
+  assert('SO3j verifySignoffToken false for empty string (no throw)', emptyResult === false);
+}
+
 // ============================================================
 // SO4: buildSignoffRow shape — no stored tokens
 // ============================================================
@@ -262,9 +285,16 @@ assertNotIncludes('SO6c no WHERE token_hash',            soLibSrc, 'WHERE token_
 assertNotIncludes('SO6d no WHERE reminder_token',        soLibSrc, 'WHERE reminder_token');
 assertIncludes('SO6e API imports verifySignoffToken',    soApiSrc, 'verifySignoffToken');
 assertNotIncludes('SO6f API no signoffTokenEq import',   soApiSrc, 'signoffTokenEq');
-// API returns 403 (not 404) for bad token
-assertIncludes('SO6g bad token = 403',                   soApiSrc, "status: 'forbidden'");
+// API returns 403 (not 404 or 500) for bad/missing token
+assertIncludes('SO6g bad token = 403 via forbidden()',   soApiSrc, "status: 'forbidden'");
 assertNotIncludes('SO6h no 404 for bad token',           soApiSrc, "'not_found', message: 'Sign-off link not found or has expired'");
+// GET handler: missing id/t -> forbidden() (403, not 500)
+assertIncludes('SO6i GET missing id/t returns forbidden', soApiSrc, "if (!id || !t) {\n    return forbidden();");
+// POST handler: missing id/t -> forbidden() (403, not 500)
+assertIncludes('SO6j POST missing id/t returns forbidden', soApiSrc,
+  "if (!id || !t) {\n    return forbidden();\n  }");
+// forbidden() helper returns 403 status code
+assertIncludes('SO6k forbidden() sends 403',             soApiSrc, "}, 403)");
 
 // ============================================================
 // SO7: auth.js area map
