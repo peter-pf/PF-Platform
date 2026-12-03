@@ -7,7 +7,7 @@
 // users receive the same 52 codes. Nothing sensitive remains in this set.
 //
 // RESPONSE:
-//   { ok: true, codes: [...], total: 50, role: "<role>" }
+//   { ok: true, codes: [...], total: 52, role: "<role>" }
 //   Each code: { code, name, type, jobSpecific, group, section, headingLevel }
 //     headingLevel 0 = line item  (copy-target)
 //     headingLevel 1 = group heading

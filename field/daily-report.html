@@ -986,8 +986,8 @@ try {
     var prev=findPrevSentReport(pid);
     if(!prev){msg('No previous sent reports found for this project.',false);return;}
     // Copy crew names (clear hours) from previous report; pad to at least 1 row.
-    var crew=(Array.isArray(prev.crew)?prev.crew:[]).map(function(m){return{name:m.name||'',start:'',end:'',hours:'',costCode:m.costCode||'',perDiem:false,auto:false};});
-    while(crew.length<1)crew.push({name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false});
+    var crew=(Array.isArray(prev.crew)?prev.crew:[]).map(function(m){return{name:m.name||'',start:'',end:'',hours:'',costCode:m.costCode||'',perDiem:false,auto:false,travelEnabled:false,travel:null};});
+    while(crew.length<1)crew.push({name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false,travelEnabled:false,travel:null});
     state.crew=crew;
     var fm=document.getElementById('drForeman');if(fm&&prev.foreman)fm.value=prev.foreman;
     applyForemanToCrew(prev.foreman||'');
@@ -1169,7 +1169,7 @@ try {
           ?'<option value="'+E(m.costCode)+'" selected data-short="'+E(m.costCode)+'" data-full="'+E(m.costCode)+' (saved)">'+E(m.costCode)+'</option>'
           :'')
         +'<option value="5220"'+(m.costCode==='5220'?' selected':'')+' data-short="5220" data-full="5220 Employee Job Labor">5220</option>'
-        +'<option value="7511"'+(m.costCode==='7511'?' selected':'')+' data-short="7511" data-full="7511 Equipment Repair – Labor (non job)">7511</option>'
+        +'<option value="7511"'+(m.costCode==='7511'?' selected':'')+' data-short="7511" data-full="7511 Equipment Repair - Labor (non job)">7511</option>'
         +'<option value="6700"'+(m.costCode==='6700'?' selected':'')+' data-short="6700" data-full="6700 Field Payroll (off site / non job)">6700</option>'
         +'</select>'
         +'<label class="dr-pd" title="Only check if this employee is staying overnight in a hotel for PF work more than 50 miles from home.">'
@@ -2143,13 +2143,27 @@ try {
   function save(submit){
     var body=collectBody();
     if(!body.projectName||!body.projectName.trim()){msg('A project is required.',false);return;}
-    // Cost code required for every crew member who has hours (new reports only; old reports
-    // that pre-date the cost code dropdown may have blank codes — do not block their edits).
+    // Cost code required for every crew member who has hours, EXCEPT when re-submitting
+    // a report that was already sent (status='sent' or has submittedAt). Those may pre-date
+    // the cost code dropdown and must not be blocked from re-sending minor corrections.
+    // Drafts (including ones saved earlier and resumed) still require codes.
     if(submit){
-      var missingCode=body.crew.filter(function(m){return (m.hours!=null&&String(m.hours).trim())&&!m.costCode;});
-      if(missingCode.length){
-        msg('Cost code required for: '+missingCode.map(function(m){return m.name||'unnamed';}).join(', ')+'. Select a code from the dropdown.',false);
-        return;
+      var alreadySent=(function(){
+        if(!state.editingId)return false;
+        for(var k=0;k<state.reports.length;k++){
+          if(state.reports[k].id===state.editingId){
+            var r=state.reports[k];
+            return r.status==='sent'||!!r.submittedAt;
+          }
+        }
+        return false;
+      }());
+      if(!alreadySent){
+        var missingCode=body.crew.filter(function(m){return (m.hours!=null&&String(m.hours).trim())&&!m.costCode;});
+        if(missingCode.length){
+          msg('Cost code required for: '+missingCode.map(function(m){return m.name||'unnamed';}).join(', ')+'. Select a code from the dropdown.',false);
+          return;
+        }
       }
     }
     var editing=!!state.editingId;
@@ -2199,7 +2213,7 @@ try {
     var srch=document.getElementById('drProjectSearch');if(srch)srch.value='';
     // Auto-fill today's date
     var dd=document.getElementById('drDate');if(dd)dd.value=todayIso();
-    state.crew=[{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:true},{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false},{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false}];
+    state.crew=[{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:true,travelEnabled:false,travel:null},{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false,travelEnabled:false,travel:null},{name:'',start:'',end:'',hours:'',costCode:'',perDiem:false,auto:false,travelEnabled:false,travel:null}];
     state.owned=[{machine:'',hours:''},{machine:'',hours:''}];
     state.rental=[{category:'',hours:''},{category:'',hours:''}];
     state.future=[{equipment:'',description:''}];

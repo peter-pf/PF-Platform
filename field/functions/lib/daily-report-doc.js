@@ -387,7 +387,7 @@ export function buildEmailBody(rec) {
   const pdCrew = crewAll.filter((c) => c.perDiem);
   // Build per-crew detail line with cost code when present
   const crewDetail = crewAll.map((c) => c.costCode ? `${c.name} (${c.costCode})` : c.name).join(', ');
-  lines.push(`Crew on site: ${crewN}${pdCrew.length ? ` (${pdCrew.length} per diem: ${pdCrew.map((c) => c.name).join(', ')})` : ''}${crewN ? ` — ${crewDetail}` : ''}`);
+  lines.push(`Crew on site: ${crewN}${pdCrew.length ? ` (${pdCrew.length} per diem: ${pdCrew.map((c) => c.name).join(', ')})` : ''}${crewN ? ` - ${crewDetail}` : ''}`);
   // R7: delayEntries replaces the plain delays string; fall back to legacy field.
   const emailDelays = Array.isArray(rec.delayEntries) && rec.delayEntries.length
     ? rec.delayEntries

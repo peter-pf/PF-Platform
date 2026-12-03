@@ -305,6 +305,34 @@ assertIncludes('PR8u: proj.scope used for pre-check', drHtmlSrc, 'proj&&proj.sco
 // loadProjects stores scope
 assertIncludes('PR8v: loadProjects stores scope', drHtmlSrc, 'scope:Array.isArray(p.scope)');
 
+// ── daily-report.html verifier fixes (source analysis) ──────────────────────
+console.log('\n── PR10: verifier fixes source analysis ────────────────────────');
+
+// Fix 1: cost code required check only blocks drafts, not already-sent reports
+assertIncludes('PR10a: alreadySent defined', drHtmlSrc, 'var alreadySent=');
+assertIncludes('PR10b: check status===sent', drHtmlSrc, "r.status==='sent'");
+assertIncludes('PR10c: check submittedAt', drHtmlSrc, 'r.submittedAt');
+assertIncludes('PR10d: code check guarded by !alreadySent', drHtmlSrc, 'if(!alreadySent)');
+
+// Fix 2: em dash replaced in crew-on-site email line
+assertNotIncludes('PR10e: no em dash in email crew line', drDocSrc, '— ${crewDetail}');
+assertIncludes('PR10f: hyphen used in email crew line', drDocSrc, '` - ${crewDetail}`');
+
+// Fix 3: 7511 data-full uses hyphen not en dash
+assertNotIncludes('PR10g: no en dash in 7511 data-full', drHtmlSrc, 'Equipment Repair – Labor');
+assertIncludes('PR10h: 7511 data-full hyphen', drHtmlSrc, '"7511 Equipment Repair - Labor (non job)"');
+
+// Fix 4: resetForm and copyPreviousReport crew shapes include travelEnabled/travel
+assertIncludes('PR10i: resetForm crew includes travelEnabled', drHtmlSrc, 'auto:true,travelEnabled:false,travel:null');
+assertIncludes('PR10j: copyPreviousReport crew includes travelEnabled', drHtmlSrc, 'auto:false,travelEnabled:false,travel:null');
+
+// Fix 5: cost-codes.js header comment says total 52
+{
+  const ccSrc = readFileSync(path.join(root, 'functions/api/cost-codes.js'), 'utf8');
+  assertIncludes('PR10k: cost-codes.js total=52 in header', ccSrc, 'total: 52');
+  assertNotIncludes('PR10k: total: 50 gone', ccSrc, 'total: 50');
+}
+
 // ── daily-report.js buildBody source analysis (cleanProduction + legacy compat) ──
 console.log('\n── PR9: daily-report.js buildBody source analysis ──────────────');
 
