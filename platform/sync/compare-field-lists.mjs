@@ -23,8 +23,11 @@ import { fileURLToPath } from 'node:url';
 
 const __dir = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.join(__dir, '../..');
-// The field portal has its own worktree at field-drivetime-20261203.
-const FIELD_ROOT = path.join(__dir, '../../../field-drivetime-20261203');
+// The field portal has its own worktree.  Use an ABSOLUTE path so this script
+// resolves the same worktree regardless of which git tree it is run from.
+// (The old relative '../../../field-drivetime-20261203' resolved differently
+// from the assembly-p1 worktree vs the main PF-Platform tree.)
+const FIELD_ROOT = '/home/aiciv/pf-worktrees/field-drivetime-20261203';
 
 function readJsGlobal(filePath, globalName) {
   const src = readFileSync(filePath, 'utf8');
@@ -230,6 +233,41 @@ if (njInPlatform.length > 0) {
   issues++;
 } else {
   console.log('  OK  platform awarded list has no NJ-* entries');
+}
+
+// --- Check 6: Post-merge picker is a SUPERSET of pre-Phase-1 FO_PROJECTS list ---
+// REGRESSION guard: simulates the _mergeKvFeed union semantics with FO_PROJECTS as
+// the base. Every job that was in the pre-Phase-1 picker MUST still appear after
+// the KV feed is applied. This catches a repeat of the 2026-12-03 regression where
+// KV Level 0 used REPLACE semantics and dropped 26-014, 26-019, 26-023.
+//
+// Pre-Phase-1 baseline = realFoProjects (static FO_PROJECTS minus NJ-*).
+// Post-merge picker = union(FO_PROJECTS_real, platform_awarded_valid_NN_NNN).
+console.log('');
+console.log('-- Check 6: Post-merge picker SUPERSET of pre-Phase-1 FO_PROJECTS baseline');
+console.log('   (Regression guard: no FO_PROJECTS job may be dropped after KV union merge)');
+const NN_NNN_RE = /^\d{2}-\d{3}$/;
+// Build the simulated post-merge picker using union semantics:
+//   start with FO_PROJECTS (the base), then ADD valid platform jobs not already present.
+const mergedByNum = new Map(realFoProjects.map((p) => [p.number, p]));
+for (const p of platformProjects) {
+  if (!p.number || NJ_RE.test(p.number) || !NN_NNN_RE.test(p.number)) continue;
+  if (!mergedByNum.has(p.number)) mergedByNum.set(p.number, p);
+}
+let supersetOk = true;
+for (const p of realFoProjects) {
+  if (!mergedByNum.has(p.number)) {
+    console.log(`  REGRESSION  ${p.number}  "${p.name}"  — was in FO_PROJECTS but dropped from merged list`);
+    issues++;
+    supersetOk = false;
+  }
+}
+if (supersetOk) {
+  const added = [...mergedByNum.keys()].filter((n) => !foByNum[n]);
+  console.log(`  OK  all ${realFoProjects.length} FO_PROJECTS jobs present in post-merge picker`);
+  if (added.length > 0) {
+    console.log(`  INFO  ${added.length} additional KV-only job(s) added by merge: ${added.join(', ')}`);
+  }
 }
 
 // ---------------------------------------------------------------------------

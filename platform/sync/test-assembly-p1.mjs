@@ -50,6 +50,9 @@ function scopeFromDiscipline(discipline) {
 }
 
 const NJ_RE = /^NJ-/i;
+// Valid PF job numbers: NN-NNN only. HP historical entries (NN-NNNN) must be excluded.
+// Regression: 25-2001 and 25-2002 were published to KV on 2026-12-03.
+const JOB_NUMBER_RE = /^\d{2}-\d{3}$/;
 
 function buildFieldList(recordsMap) {
   const out = [];
@@ -57,6 +60,8 @@ function buildFieldList(recordsMap) {
     // NJ-* entries are field-portal-only (FARM, Off Site). They are not sourced
     // from the bid log and must never appear in the platform KV feed.
     if (NJ_RE.test(num)) continue;
+    // Only valid NN-NNN job numbers (excludes HP historical NN-NNNN).
+    if (!JOB_NUMBER_RE.test(num)) continue;
     const stage = rec.stage || 'awarded';
     if (!FIELD_ACTIVE_STAGES.has(stage)) continue;
     out.push({
@@ -201,7 +206,23 @@ test('build_field_list: NJ-* entries are not included', () => {
   assert.ok(!hasNJ, 'Platform field list should not contain NJ-* entries');
 });
 
-// --- 5. scope_from_discipline mapping ---
+// --- 5. NN-NNNN HP historical numbers excluded from field list ---
+// Regression: 25-2001 and 25-2002 (Helical Pier "Awarded" bid log rows) were
+// published to KV on 2026-12-03 because the NN-NNN filter was missing.
+test('build_field_list: NN-NNNN HP historical numbers are excluded', () => {
+  const records = {
+    '26-028': { project_name: 'The Hangar',               discipline: 'Aggregate Piers', stage: 'awarded' },
+    '25-2001': { project_name: 'Greenways Trail ITP Ext', discipline: 'Helical Pilings', stage: 'awarded' },
+    '25-2002': { project_name: 'Herrick Village',          discipline: 'Helical Pilings', stage: 'awarded' },
+  };
+  const list = buildFieldList(records);
+  assert.equal(list.length, 1, 'Only 26-028 (valid NN-NNN) should be included');
+  assert.equal(list[0].number, '26-028');
+  const hasInvalid = list.some((e) => /^\d{2}-\d{4}/.test(e.number));
+  assert.ok(!hasInvalid, 'No NN-NNNN numbers should appear in the field list');
+});
+
+// --- 6. scope_from_discipline mapping ---
 test('scopeFromDiscipline: Aggregate Piers -> ap', () => {
   assert.deepEqual(scopeFromDiscipline('Aggregate Piers'), ['ap']);
 });

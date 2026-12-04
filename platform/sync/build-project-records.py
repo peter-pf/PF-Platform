@@ -496,6 +496,13 @@ CONTACT_DETAIL_FIELDS = {"gc_contact", "gc_email", "gc_phone"}
 
 NJ_RE = re.compile(r"^NJ-", re.IGNORECASE)
 
+# Valid PF job numbers are NN-NNN (two-digit year, three-digit sequential).
+# HP historical entries use NN-NNNN (four digits) and must NOT go into the
+# field KV feed — they are not real project picker jobs.  Regression: 25-2001
+# and 25-2002 (Helical Pier "Awarded" rows) were included in the first Phase 1
+# KV publish and incorrectly appeared in the field job picker.
+JOB_NUMBER_RE = re.compile(r"^\d{2}-\d{3}$")
+
 
 def build_field_list(records_map):
     """Return a list of field-safe dicts from the records map (awarded stage only).
@@ -506,12 +513,20 @@ def build_field_list(records_map):
     NJ-* entries (FARM, Off Site) are field-portal-only and must never appear in
     the platform KV feed — they come from fo-projects-data.js, not the bid log.
 
+    Only valid NN-NNN job numbers are included (NN-NNNN HP historical entries
+    are logged and excluded).
+
     Fields returned per job: number, name, city_state, discipline, scope, stage.
     """
     out = []
+    skipped_invalid = []
     for num, rec in records_map.items():
         # NJ entries are not sourced from the bid log; skip them.
         if NJ_RE.match(num):
+            continue
+        # Only valid NN-NNN job numbers (excludes HP historical NN-NNNN).
+        if not JOB_NUMBER_RE.match(num):
+            skipped_invalid.append(num)
             continue
         stage = rec.get("stage", "awarded")
         if stage not in FIELD_ACTIVE_STAGES:
@@ -528,6 +543,10 @@ def build_field_list(records_map):
             "stage":      stage,
         }
         out.append(entry)
+    if skipped_invalid:
+        print("  SKIPPED (invalid job number format, not NN-NNN): %s"
+              % ", ".join(sorted(skipped_invalid)))
+        print("  These are likely HP historical entries (NN-NNNN); they are NOT written to the KV feed.")
     out.sort(key=lambda x: x["number"])
     return out
 
@@ -552,9 +571,14 @@ def build_field_list_from_awarded_js():
     except json.JSONDecodeError:
         return []
     out = []
+    skipped_invalid = []
     for p in data.get("projects", []):
         num = str(p.get("number") or "").strip()
         if not num:
+            continue
+        # Only valid NN-NNN job numbers (excludes HP historical NN-NNNN).
+        if not JOB_NUMBER_RE.match(num):
+            skipped_invalid.append(num)
             continue
         discipline = p.get("discipline") or ""
         # Strip gc contact and all money fields before writing to field list.
@@ -568,6 +592,10 @@ def build_field_list_from_awarded_js():
             # NO: value, gc email/phone
         }
         out.append(entry)
+    if skipped_invalid:
+        print("  SKIPPED (invalid job number format, not NN-NNN): %s"
+              % ", ".join(sorted(skipped_invalid)))
+        print("  These are likely HP historical entries (NN-NNNN); they are NOT written to the KV feed.")
     out.sort(key=lambda x: x["number"])
     return out
 
