@@ -353,6 +353,7 @@ const DATA_FILE_AREAS = {
   '/data/progress-data.js':          'field_ops', // GUHMA % completion — no $
   '/data/timesheets.js':             'field_ops', // hours/cost-codes/names — no $ wages
   '/data/fo-projects-field.js':      'field_ops', // SEC-09 field-safe project list (no $/GC/contract)
+  '/data/job-list-field.js':         'field_ops', // Assembly-Line Phase 1: bundled fallback for /api/job-list (zero financials; 6 fields only)
   '/data/fo-detail-index.js':        'field_ops', // Field Ops smart-search detail index (vendors/contacts/materials/schedule/QAQC) — money-scrubbed, no $/contract/gc_name
   '/data/schedule-field.js':         'schedule',  // SEC-12 field-safe schedule derivative (no value/gc_name)
   // Inventory tab seed feed (Derek's Inventory module, v1). EVERYONE-VIEWABLE:

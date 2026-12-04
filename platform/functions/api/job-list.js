@@ -45,6 +45,12 @@ const JSON_HEADERS = {
 // Money fields that must never appear in a field-safe response.
 // Defensive — these should not be in the KV payload at all; this is a belt-and-
 // suspenders strip in case the KV payload was written by a buggy sync version.
+//
+// GC contact fields (gc_contact, gc_email, gc_phone, gc_name) are intentionally
+// NOT in this regex. Brad approved showing GC site contact to the field crew
+// starting in Phase 4. The KV payload does not include them yet (Phase 1 strips
+// them in CONTACT_DETAIL_FIELDS in build-project-records.py); when Phase 4 adds
+// them, this endpoint will pass them through to field_ops without change.
 const MONEY_FIELD_RE = /contract_value|bid_total_value|prelim_design_fee|value\b|tax\b/i;
 
 function json(body, status = 200) {
